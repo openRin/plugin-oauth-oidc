@@ -1,8 +1,4 @@
-import {
-  type AssertExactDictionary,
-  type FlattenDictionaryKeys,
-  registerTranslations,
-} from "@openrin/i18n";
+import type { AssertExactDictionary, FlattenDictionaryKeys } from "@openrin/i18n";
 import { oauthOidcAdmin as enAdmin } from "./dictionaries/en.ts";
 import { oauthOidcAdmin as jaAdmin } from "./dictionaries/ja.ts";
 import { oauthOidcAdmin as zhCNAdmin } from "./dictionaries/zh-CN.ts";
@@ -21,17 +17,6 @@ type OAuthOidcKeyMap = {
 
 declare module "@openrin/i18n" {
   interface I18nKeyRegistry extends OAuthOidcKeyMap {}
-}
-
-let registered = false;
-
-export function registerOAuthOidcI18n(): void {
-  if (registered) return;
-  registered = true;
-  registerTranslations("en", enAdmin);
-  registerTranslations("zh-CN", zhCNAdmin);
-  registerTranslations("zh-TW", zhTWAdmin);
-  registerTranslations("ja", jaAdmin);
 }
 
 export const OAUTH_OIDC_ADMIN_DICTIONARIES = {

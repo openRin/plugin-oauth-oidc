@@ -50,7 +50,8 @@ async function loadProviders(
   ctx: AuthMethodRuntimeContext,
 ): Promise<readonly StoredGenericOAuthProvider[]> {
   const db = ctx.db as unknown as D1Database;
-  const cacheKey = (ctx.env as { DB?: object }).DB ?? db;
+  const envDb = (ctx.env as { DB?: unknown }).DB;
+  const cacheKey = envDb !== null && typeof envDb === "object" ? envDb : db;
   const config = await readCachedOAuthOidcConfig(db, cacheKey);
   return config.providers;
 }

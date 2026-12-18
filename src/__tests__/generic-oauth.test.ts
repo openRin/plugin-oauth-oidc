@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { StoredGenericOAuthProvider } from "../lib/types.ts";
-import { decodeJwtPayload, getClaimByPath, mapClaimsToProfile } from "../provider/claims.ts";
 import { clearOidcDiscoveryCache } from "../provider/discovery.ts";
 import { GenericOAuthProvider } from "../provider/generic-oauth.ts";
+
+function requestUrl(input: string | URL | Request): string {
+  return typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+}
 
 function createFakeJwt(payload: Record<string, unknown>): string {
   const encodePart = (obj: unknown) => {
@@ -78,8 +81,7 @@ describe("GenericOAuthProvider", () => {
   test("uses OIDC discovery when authorizationUrl and tokenUrl are blank", async () => {
     const requests: string[] = [];
     const mockFetch = (async (input: string | URL | Request) => {
-      const url =
-        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url = requestUrl(input);
       requests.push(url);
       if (url.endsWith("/.well-known/openid-configuration")) {
         return new Response(
@@ -117,8 +119,7 @@ describe("GenericOAuthProvider", () => {
     let capturedAuthHeader: string | null = null as string | null;
 
     const mockFetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      const url =
-        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url = requestUrl(input);
       if (url === "https://idp.example.com/token") {
         capturedBody = String(init?.body ?? "");
         const headers = new Headers(init?.headers);
@@ -191,8 +192,7 @@ describe("GenericOAuthProvider", () => {
     });
 
     const mockFetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      const url =
-        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url = requestUrl(input);
       if (url === "https://idp.example.com/token") {
         capturedBody = String(init?.body ?? "");
         capturedAuthHeader = new Headers(init?.headers).get("Authorization");
@@ -231,37 +231,78 @@ describe("GenericOAuthProvider", () => {
     });
   });
 
-  test("derives Discord CDN avatar URLs and blocks prototype-pollution claim paths", () => {
-    const staticDiscord = mapClaimsToProfile(
-      {
-        id: "123456789012345678",
-        username: "wumpus",
-        global_name: "Wumpus",
-        email: "wumpus@discord.test",
-        avatar: "abcdef1234567890",
-      },
-      { preset: "discord" },
-      "discord-tok",
-    );
-    expect(staticDiscord.avatarUrl).toBe(
-      "https://cdn.discordapp.com/avatars/123456789012345678/abcdef1234567890.png",
+  test("enforces AbortSignal timeouts, response size caps, and public PKCE basic fallback", async () => {
+    const signals: Array<AbortSignal | null | undefined> = [];
+    let capturedAuthHeader: string | null = null as string | null;
+    let capturedBody = "";
+
+    const publicPkceFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      signals.push(init?.signal);
+      const url = requestUrl(input);
+      if (url === "https://idp.example.com/token") {
+        capturedAuthHeader = new Headers(init?.headers).get("Authorization");
+        capturedBody = String(init?.body ?? "");
+        return new Response(JSON.stringify({ access_token: "pub-tok" }), { status: 200 });
+      }
+      if (url === "https://idp.example.com/userinfo") {
+        return new Response(JSON.stringify({ sub: "pub-user" }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as unknown as typeof fetch;
+
+    const publicProvider = new GenericOAuthProvider(
+      makeConfig({
+        clientSecret: "",
+        tokenAuthMethod: "client_secret_basic",
+        usePkce: true,
+      }),
+      publicPkceFetch,
     );
 
-    const animatedDiscord = mapClaimsToProfile(
-      {
-        id: "123456789012345678",
-        username: "wumpus",
-        avatar: "a_abcdef1234567890",
-      },
-      { preset: "discord" },
-      "discord-tok",
+    const profile = await publicProvider.exchangeCodeForProfile(
+      "code-pub",
+      "https://blog.example.com/api/v1/auth/oauth/oidc-test/callback",
+      { codeVerifier: "verifier-pub" },
     );
-    expect(animatedDiscord.avatarUrl).toBe(
-      "https://cdn.discordapp.com/avatars/123456789012345678/a_abcdef1234567890.gif",
-    );
+    expect(profile.providerUserId).toBe("pub-user");
+    expect(capturedAuthHeader).toBeNull();
+    expect(new URLSearchParams(capturedBody).get("client_id")).toBe("client-id-1");
+    expect(signals).toHaveLength(2);
+    expect(signals.every((s) => s instanceof AbortSignal)).toBe(true);
 
-    expect(getClaimByPath({ a: 1 }, "__proto__.polluted")).toBeUndefined();
-    expect(getClaimByPath({ a: 1 }, "constructor.prototype")).toBeUndefined();
-    expect(decodeJwtPayload("not-a-jwt")).toBeNull();
+    const oversizedTokenFetch = (async () =>
+      new Response(JSON.stringify({ access_token: "x".repeat(70_000) }), {
+        status: 200,
+      })) as unknown as typeof fetch;
+    await expect(
+      new GenericOAuthProvider(makeConfig(), oversizedTokenFetch).exchangeCodeForProfile(
+        "c",
+        "https://blog.example.com/cb",
+      ),
+    ).rejects.toThrow(/exceeds maximum size/i);
+
+    const oversizedUserinfoFetch = (async (input: string | URL | Request) =>
+      requestUrl(input) === "https://idp.example.com/token"
+        ? new Response(JSON.stringify({ access_token: "ok-tok" }), { status: 200 })
+        : new Response(JSON.stringify({ sub: "u", pad: "y".repeat(70_000) }), {
+            status: 200,
+          })) as unknown as typeof fetch;
+    await expect(
+      new GenericOAuthProvider(makeConfig(), oversizedUserinfoFetch).exchangeCodeForProfile(
+        "c",
+        "https://blog.example.com/cb",
+      ),
+    ).rejects.toThrow(/exceeds maximum size/i);
+
+    const malformedTokenFetch = (async () =>
+      new Response(JSON.stringify({ access_token: 12345, id_token: { bad: true } }), {
+        status: 200,
+      })) as unknown as typeof fetch;
+    await expect(
+      new GenericOAuthProvider(makeConfig(), malformedTokenFetch).exchangeCodeForProfile(
+        "c",
+        "https://blog.example.com/cb",
+      ),
+    ).rejects.toThrow(/missing access_token/i);
   });
 });

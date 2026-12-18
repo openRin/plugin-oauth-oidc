@@ -76,29 +76,55 @@ describe("presets & provider ID validation", () => {
   test("rejects non-HTTPS and SSRF URLs", () => {
     expect(isSafeHttpsUrl("https://accounts.google.com")).toBe(true);
     expect(isSafeHttpsUrl("https://auth.example.com/application/o/rin/")).toBe(true);
+    expect(isSafeHttpsUrl("https://172.15.0.1/oauth")).toBe(true);
+    expect(isSafeHttpsUrl("https://172.32.0.1/oauth")).toBe(true);
+    expect(isSafeHttpsUrl("https://[2606:4700:4700::1111]/oauth")).toBe(true);
 
     const blockedUrls = [
       "http://accounts.google.com",
       "https://localhost/oauth",
+      "https://localhost./oauth",
       "https://sub.localhost/oauth",
+      "https://metadata/oauth",
+      "https://intranet/oauth",
+      "https://redis:8443/oauth",
       "https://idp.local/oauth",
       "https://idp.internal/oauth",
       "https://metadata.google.internal/computeMetadata/v1/",
+      "https://0.0.0.0/oauth",
       "https://127.0.0.1/oauth",
+      "https://127.1/oauth",
       "https://10.0.0.1/oauth",
       "https://172.16.0.5/oauth",
+      "https://172.31.255.255/oauth",
       "https://192.168.1.10/oauth",
       "https://169.254.169.254/latest/meta-data/",
       "https://100.64.0.1/oauth",
+      "https://224.0.0.1/oauth",
       "https://2130706433/oauth",
       "https://0x7f000001/oauth",
       "https://0177.0.0.1/oauth",
+      "https://[::]/oauth",
       "https://[::1]/oauth",
+      "https://[0:0:0:0:0:0:0:1]/oauth",
+      "https://[::127.0.0.1]/oauth",
       "https://[fc00::1]/oauth",
+      "https://[fd12:3456::1]/oauth",
       "https://[fe80::1]/oauth",
+      "https://[febf::1]/oauth",
+      "https://[fec0::1]/oauth",
+      "https://[ff02::1]/oauth",
       "https://[::ffff:127.0.0.1]/oauth",
+      "https://[::ffff:1.1.1.1]/oauth",
+      "https://[::ffff:0:127.0.0.1]/oauth",
       "https://[::ffff:169.254.169.254]/oauth",
+      "https://[64:ff9b::127.0.0.1]/oauth",
+      "https://[2002:7f00:1::1]/oauth",
+      "https://[100::1]/oauth",
+      "https://[2001:db8::1]/oauth",
       "https://user:pass@idp.example.com/oauth",
+      "https://user@idp.example.com/oauth",
+      "https://:pass@idp.example.com/oauth",
       "javascript:alert(1)",
     ];
 
@@ -203,6 +229,25 @@ describe("normalizeAndMergeProvidersInput & secret handling", () => {
         }),
       ),
     ).toBe(true);
+
+    const sanitized = normalizeAndMergeProvidersInput(
+      [
+        makeProvider({
+          claimMapping: {
+            idField: "__proto__",
+            usernameField: "data.profile.handle",
+            displayNameField: "a.prototype.b",
+            emailField: "constructor",
+            avatarField: "avatar_url",
+          },
+        }),
+      ],
+      [],
+    );
+    expect(sanitized[0]!.claimMapping).toEqual({
+      usernameField: "data.profile.handle",
+      avatarField: "avatar_url",
+    });
   });
 });
 

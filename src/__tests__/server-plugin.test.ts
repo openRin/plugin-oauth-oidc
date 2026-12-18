@@ -243,5 +243,35 @@ describe("oauthOidcServerPlugin & settings section", () => {
         preserveSecrets: [],
       }),
     ).rejects.toThrow(/reserved/i);
+
+    // afterWrite invalidates both env.DB and session db keys AND clears OIDC discovery cache
+    const sessionWrapper = { prepare: db.prepare.bind(db) } as unknown as D1Database;
+    const { readCachedOAuthOidcConfig } = await import("../server/cache.ts");
+    const { discoverOidcEndpoints, getOidcDiscoveryCacheSize } = await import(
+      "../provider/discovery.ts"
+    );
+
+    const beforeReads = db.reads;
+    await readCachedOAuthOidcConfig(sessionWrapper, db);
+    await readCachedOAuthOidcConfig(sessionWrapper, db);
+    expect(db.reads).toBe(beforeReads + 1);
+
+    await discoverOidcEndpoints("https://afterwrite.example.com", {
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({
+            authorization_endpoint: "https://afterwrite.example.com/auth",
+            token_endpoint: "https://afterwrite.example.com/token",
+          }),
+          { status: 200 },
+        )) as unknown as typeof fetch,
+    });
+    expect(getOidcDiscoveryCacheSize()).toBeGreaterThan(0);
+
+    await oauthOidcSettingsSection.afterWrite?.({ env: { DB: db }, db: sessionWrapper });
+    expect(getOidcDiscoveryCacheSize()).toBe(0);
+
+    await readCachedOAuthOidcConfig(sessionWrapper, db);
+    expect(db.reads).toBe(beforeReads + 2);
   });
 });

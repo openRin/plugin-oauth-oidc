@@ -17,7 +17,7 @@ import {
   isReservedProviderId,
   PROVIDER_ID_PATTERN,
 } from "../lib/types.ts";
-import { isSafeHttpsUrl } from "../provider/discovery.ts";
+import { isSafeHttpsUrl } from "../lib/url-safety.ts";
 
 export interface ProviderDraft {
   id: string;
@@ -199,21 +199,39 @@ export function providerFromDraft(draft: ProviderDraft): AdminGenericOAuthProvid
   };
 }
 
+export type OAuthOidcTranslator = (
+  key: OAuthOidcTranslationKey,
+  params?: Record<string, string | number>,
+) => string;
+
+export function validateProviderId(
+  rawId: string,
+  existingIds: ReadonlySet<string>,
+  editingId: string | null,
+  t: OAuthOidcTranslator,
+): string | null {
+  const normalizedId = rawId.trim().toLowerCase();
+  if (isReservedProviderId(normalizedId)) {
+    return t("oauthOidc.errReservedId", { id: normalizedId });
+  }
+  if (!PROVIDER_ID_PATTERN.test(normalizedId)) {
+    return t("oauthOidc.errInvalidId");
+  }
+  if (normalizedId !== editingId && existingIds.has(normalizedId)) {
+    return t("oauthOidc.errDuplicateId", { id: normalizedId });
+  }
+  return null;
+}
+
 export function validateProviderDraft(
   draft: ProviderDraft,
   existingIds: ReadonlySet<string>,
   editingId: string | null,
-  t: (key: OAuthOidcTranslationKey, params?: Record<string, string | number>) => string,
+  t: OAuthOidcTranslator,
 ): string | null {
-  const normalizedId = draft.id.trim().toLowerCase();
-  if (!PROVIDER_ID_PATTERN.test(normalizedId)) {
-    return t("oauthOidc.errInvalidId");
-  }
-  if (isReservedProviderId(normalizedId)) {
-    return t("oauthOidc.errReservedId", { id: normalizedId });
-  }
-  if (normalizedId !== editingId && existingIds.has(normalizedId)) {
-    return t("oauthOidc.errDuplicateId", { id: normalizedId });
+  const idError = validateProviderId(draft.id, existingIds, editingId, t);
+  if (idError) {
+    return idError;
   }
   if (!draft.name.trim()) {
     return t("oauthOidc.errNameRequired");

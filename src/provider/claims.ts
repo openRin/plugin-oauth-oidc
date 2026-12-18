@@ -1,18 +1,43 @@
 import type { OAuthProfile } from "@openrin/plugin-kernel/server";
-import type { GenericOAuthPresetId, OAuthClaimMapping } from "../lib/types.ts";
+import {
+  FORBIDDEN_CLAIM_SEGMENTS,
+  type GenericOAuthPresetId,
+  isSafeClaimPath,
+  type OAuthClaimMapping,
+} from "../lib/types.ts";
 
-const FORBIDDEN_PATH_SEGMENTS = new Set(["__proto__", "constructor", "prototype"]);
+export { isSafeClaimPath };
+
+const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
+const MAX_JWT_PAYLOAD_CHARS = 65_536;
+const MAX_AVATAR_URL_CHARS = 2_048;
+
+export function mergeClaimsObjects(
+  ...sources: ReadonlyArray<Record<string, unknown> | null | undefined>
+): Record<string, unknown> {
+  const merged = Object.create(null) as Record<string, unknown>;
+  for (const source of sources) {
+    if (!source || typeof source !== "object" || Array.isArray(source)) continue;
+    for (const [key, value] of Object.entries(source)) {
+      if (FORBIDDEN_CLAIM_SEGMENTS.has(key)) continue;
+      merged[key] = value;
+    }
+  }
+  return merged;
+}
 
 export function getClaimByPath(claims: Record<string, unknown>, path: string): unknown {
   const trimmed = path.trim();
-  if (!trimmed) return undefined;
+  if (!trimmed || FORBIDDEN_CLAIM_SEGMENTS.has(trimmed)) {
+    return undefined;
+  }
   if (Object.hasOwn(claims, trimmed)) {
     return claims[trimmed];
   }
   const segments = trimmed.split(".");
   let current: unknown = claims;
   for (const segment of segments) {
-    if (!segment || FORBIDDEN_PATH_SEGMENTS.has(segment)) {
+    if (!segment || FORBIDDEN_CLAIM_SEGMENTS.has(segment)) {
       return undefined;
     }
     if (!current || typeof current !== "object" || Array.isArray(current)) {
@@ -50,12 +75,16 @@ function normalizeAvatarUrl(
   providerUserId: string,
 ): string | null {
   const trimmed = rawAvatar.trim();
-  if (!trimmed) return null;
+  if (!trimmed || trimmed.length > MAX_AVATAR_URL_CHARS) return null;
 
   if (/^https?:\/\//i.test(trimmed)) {
     try {
       const parsed = new URL(trimmed);
-      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      if (
+        (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+        !parsed.username &&
+        !parsed.password
+      ) {
         return parsed.toString();
       }
     } catch {
@@ -73,12 +102,23 @@ function normalizeAvatarUrl(
 }
 
 export function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  if (typeof token !== "string") return null;
   const parts = token.split(".");
-  if (parts.length !== 3 || !parts[1]) {
+  if (parts.length !== 3) return null;
+  const headerPart = parts[0];
+  const payloadPart = parts[1];
+  if (
+    !headerPart ||
+    !payloadPart ||
+    payloadPart.length > MAX_JWT_PAYLOAD_CHARS ||
+    payloadPart.length % 4 === 1 ||
+    !BASE64URL_PATTERN.test(headerPart) ||
+    !BASE64URL_PATTERN.test(payloadPart)
+  ) {
     return null;
   }
   try {
-    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const base64 = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
     const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
     const binary = atob(padded);
     const bytes = new Uint8Array(binary.length);
@@ -90,7 +130,7 @@ export function decodeJwtPayload(token: string): Record<string, unknown> | null 
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return null;
     }
-    return parsed as Record<string, unknown>;
+    return mergeClaimsObjects(parsed as Record<string, unknown>);
   } catch {
     return null;
   }

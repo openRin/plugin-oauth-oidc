@@ -10,21 +10,28 @@ interface CachedOAuthOidcConfig {
 const OAUTH_OIDC_CONFIG_CACHE_TTL_MS = 30_000;
 const configCache = new WeakMap<object, CachedOAuthOidcConfig>();
 
-export function invalidateOAuthOidcConfigCache(db?: object | null): void {
-  if (db) {
-    configCache.delete(db);
+function toWeakMapKey(candidate: unknown): object | null {
+  return candidate !== null && typeof candidate === "object" ? candidate : null;
+}
+
+export function invalidateOAuthOidcConfigCache(db?: unknown): void {
+  const key = toWeakMapKey(db);
+  if (key) {
+    configCache.delete(key);
   }
 }
 
 export async function readCachedOAuthOidcConfig(
   db: D1Database,
-  cacheKey?: object | null,
+  cacheKey?: unknown,
 ): Promise<StoredGenericOAuthConfig> {
-  const key = cacheKey ?? db;
+  const key = toWeakMapKey(cacheKey) ?? toWeakMapKey(db);
   const now = Date.now();
-  const cached = configCache.get(key);
-  if (cached && cached.expiresAt > now) {
-    return cached.value;
+  if (key) {
+    const cached = configCache.get(key);
+    if (cached && cached.expiresAt > now) {
+      return cached.value;
+    }
   }
 
   const raw = await readSetting<StoredGenericOAuthConfig>(
@@ -33,9 +40,11 @@ export async function readCachedOAuthOidcConfig(
     DEFAULT_OAUTH_OIDC_CONFIG,
   );
   const value = normalizeStoredConfig(raw);
-  configCache.set(key, {
-    value,
-    expiresAt: now + OAUTH_OIDC_CONFIG_CACHE_TTL_MS,
-  });
+  if (key) {
+    configCache.set(key, {
+      value,
+      expiresAt: now + OAUTH_OIDC_CONFIG_CACHE_TTL_MS,
+    });
+  }
   return value;
 }

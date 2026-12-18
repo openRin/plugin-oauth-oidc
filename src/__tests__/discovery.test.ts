@@ -103,4 +103,90 @@ describe("OIDC discovery & bounded TTL cache", () => {
       discoverOidcEndpoints("https://auth.example.com", { fetchImpl: poisonedFetch }),
     ).rejects.toThrow(/not allowed/i);
   });
+
+  test("passes AbortSignal timeout and redirect:error on discovery fetch", async () => {
+    let capturedInit: RequestInit | undefined;
+    const mockFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      capturedInit = init;
+      return new Response(
+        JSON.stringify({
+          authorization_endpoint: "https://auth.example.com/authorize",
+          token_endpoint: "https://auth.example.com/token",
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    await discoverOidcEndpoints("https://auth.example.com", { fetchImpl: mockFetch });
+    expect(capturedInit?.redirect).toBe("error");
+    expect(capturedInit?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  test("rejects oversized discovery responses via Content-Length and streaming body", async () => {
+    const headerOversizedFetch = (async () =>
+      new Response("{}", {
+        status: 200,
+        headers: { "Content-Length": String(128 * 1024) },
+      })) as unknown as typeof fetch;
+
+    await expect(
+      discoverOidcEndpoints("https://big-header.example.com", { fetchImpl: headerOversizedFetch }),
+    ).rejects.toThrow(/exceeds maximum size/i);
+
+    let chunksEmitted = 0;
+    const streamOversizedFetch = (async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          chunksEmitted++;
+          controller.enqueue(new Uint8Array(16 * 1024).fill(65));
+          if (chunksEmitted > 10) controller.close();
+        },
+      });
+      return new Response(stream, { status: 200 });
+    }) as unknown as typeof fetch;
+
+    await expect(
+      discoverOidcEndpoints("https://big-stream.example.com", { fetchImpl: streamOversizedFetch }),
+    ).rejects.toThrow(/exceeds maximum size/i);
+    expect(chunksEmitted).toBeLessThanOrEqual(6);
+  });
+
+  test("promotes hot entries for true LRU eviction when cache is full", async () => {
+    let calls = 0;
+    const mockFetch = (async (input: string | URL | Request) => {
+      calls++;
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const origin = new URL(url).origin;
+      return new Response(
+        JSON.stringify({
+          authorization_endpoint: `${origin}/auth`,
+          token_endpoint: `${origin}/token`,
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    for (let i = 0; i < DISCOVERY_CACHE_MAX_ENTRIES; i++) {
+      await discoverOidcEndpoints(`https://lru-${i}.example.com`, { fetchImpl: mockFetch });
+    }
+    expect(calls).toBe(DISCOVERY_CACHE_MAX_ENTRIES);
+
+    // Touch lru-0 so lru-1 becomes the least-recently-used entry
+    await discoverOidcEndpoints("https://lru-0.example.com", { fetchImpl: mockFetch });
+    expect(calls).toBe(DISCOVERY_CACHE_MAX_ENTRIES);
+
+    // Insert 33rd entry -> should evict lru-1, not lru-0
+    await discoverOidcEndpoints("https://lru-new.example.com", { fetchImpl: mockFetch });
+    expect(getOidcDiscoveryCacheSize()).toBe(DISCOVERY_CACHE_MAX_ENTRIES);
+    expect(calls).toBe(DISCOVERY_CACHE_MAX_ENTRIES + 1);
+
+    // lru-0 should still be a cache hit
+    await discoverOidcEndpoints("https://lru-0.example.com", { fetchImpl: mockFetch });
+    expect(calls).toBe(DISCOVERY_CACHE_MAX_ENTRIES + 1);
+
+    // lru-1 should have been evicted and require a new fetch
+    await discoverOidcEndpoints("https://lru-1.example.com", { fetchImpl: mockFetch });
+    expect(calls).toBe(DISCOVERY_CACHE_MAX_ENTRIES + 2);
+  });
 });

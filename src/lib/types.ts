@@ -125,6 +125,21 @@ export type AuthServiceWithResolver = AuthService & {
   registerOAuthProviderResolver?: (resolver: DynamicOAuthProviderResolver) => () => void;
 };
 
+export const FORBIDDEN_CLAIM_SEGMENTS = new Set(["__proto__", "constructor", "prototype"]);
+
+export function isSafeClaimPath(path: string): boolean {
+  const trimmed = path.trim();
+  if (!trimmed || FORBIDDEN_CLAIM_SEGMENTS.has(trimmed)) {
+    return false;
+  }
+  for (const segment of trimmed.split(".")) {
+    if (!segment || FORBIDDEN_CLAIM_SEGMENTS.has(segment)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function isReservedProviderId(id: string): boolean {
   return RESERVED_PROVIDER_IDS.has(id.trim().toLowerCase());
 }
@@ -132,6 +147,12 @@ export function isReservedProviderId(id: string): boolean {
 export function isValidProviderId(id: string): boolean {
   const normalized = id.trim().toLowerCase();
   return PROVIDER_ID_PATTERN.test(normalized) && !RESERVED_PROVIDER_IDS.has(normalized);
+}
+
+export function allowsPublicPkceClient(
+  provider: Pick<StoredGenericOAuthProvider, "usePkce" | "preset">,
+): boolean {
+  return Boolean(provider.usePkce && (provider.preset === "oidc" || provider.preset === "custom"));
 }
 
 export function isProviderReady(provider: StoredGenericOAuthProvider): boolean {
@@ -144,7 +165,5 @@ export function isProviderReady(provider: StoredGenericOAuthProvider): boolean {
   if (!hasEndpoints) {
     return false;
   }
-  const allowsPublicPkce =
-    provider.usePkce && (provider.preset === "oidc" || provider.preset === "custom");
-  return Boolean(provider.clientSecret.trim() || allowsPublicPkce);
+  return Boolean(provider.clientSecret.trim() || allowsPublicPkceClient(provider));
 }

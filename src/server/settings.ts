@@ -12,6 +12,7 @@ import {
   OAUTH_OIDC_SETTING_KEY,
   type StoredGenericOAuthConfig,
 } from "../lib/types.ts";
+import { clearOidcDiscoveryCache } from "../provider/discovery.ts";
 import { invalidateOAuthOidcConfigCache } from "./cache.ts";
 
 function parseStoredJson(rawJson: string | undefined): StoredGenericOAuthConfig {
@@ -76,6 +77,8 @@ export const oauthOidcSettingsSection: AdminSettingsSection = {
     });
   },
   afterWrite({ env, db }) {
-    invalidateOAuthOidcConfigCache(resolveD1(env, db));
+    invalidateOAuthOidcConfigCache(env.DB);
+    invalidateOAuthOidcConfigCache(db);
+    clearOidcDiscoveryCache();
   },
 };

@@ -1,8 +1,8 @@
-import { assertSafeHttpsUrl } from "../provider/discovery.ts";
 import { getOAuthPreset, isGenericOAuthPresetId, PROVIDER_ROLE_OPTIONS } from "./presets.ts";
 import {
   type AdminGenericOAuthProvider,
   isReservedProviderId,
+  isSafeClaimPath,
   MAX_PROVIDERS,
   type OAuthClaimMapping,
   PROVIDER_ID_PATTERN,
@@ -11,6 +11,7 @@ import {
   type StoredGenericOAuthProvider,
   type TokenAuthMethod,
 } from "./types.ts";
+import { assertSafeHttpsUrl } from "./url-safety.ts";
 
 export const DEFAULT_OAUTH_OIDC_CONFIG: StoredGenericOAuthConfig = {
   providers: [],
@@ -34,11 +35,12 @@ function normalizeClaimMapping(raw: unknown): OAuthClaimMapping {
   const displayNameField = trimField(obj.displayNameField, 128);
   const emailField = trimField(obj.emailField, 128);
   const avatarField = trimField(obj.avatarField, 128);
-  if (idField) out.idField = idField;
-  if (usernameField) out.usernameField = usernameField;
-  if (displayNameField) out.displayNameField = displayNameField;
-  if (emailField) out.emailField = emailField;
-  if (avatarField) out.avatarField = avatarField;
+  if (idField && isSafeClaimPath(idField)) out.idField = idField;
+  if (usernameField && isSafeClaimPath(usernameField)) out.usernameField = usernameField;
+  if (displayNameField && isSafeClaimPath(displayNameField))
+    out.displayNameField = displayNameField;
+  if (emailField && isSafeClaimPath(emailField)) out.emailField = emailField;
+  if (avatarField && isSafeClaimPath(avatarField)) out.avatarField = avatarField;
   return out;
 }
 

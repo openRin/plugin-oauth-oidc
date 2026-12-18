@@ -6,16 +6,10 @@ import type {
   OAuthTokenExchangeOptions,
   StoredGenericOAuthProvider,
 } from "../lib/types.ts";
-import { decodeJwtPayload, mapClaimsToProfile } from "./claims.ts";
-import { assertSafeHttpsUrl, discoverOidcEndpoints } from "./discovery.ts";
-
-interface OAuthTokenResponse {
-  access_token?: string;
-  id_token?: string;
-  token_type?: string;
-  error?: string;
-  error_description?: string;
-}
+import { assertSafeHttpsUrl } from "../lib/url-safety.ts";
+import { decodeJwtPayload, mapClaimsToProfile, mergeClaimsObjects } from "./claims.ts";
+import { discoverOidcEndpoints } from "./discovery.ts";
+import { cancelResponseBody, DEFAULT_MAX_JSON_BYTES, readBoundedJson } from "./http.ts";
 
 interface ResolvedEndpoints {
   readonly authorizationUrl: string;
@@ -24,6 +18,8 @@ interface ResolvedEndpoints {
 }
 
 const REQUEST_TIMEOUT_MS = 10_000;
+export const TOKEN_RESPONSE_MAX_BYTES = DEFAULT_MAX_JSON_BYTES;
+export const USERINFO_RESPONSE_MAX_BYTES = DEFAULT_MAX_JSON_BYTES;
 
 function encodeBasicCredentials(clientId: string, clientSecret: string): string {
   const bytes = new TextEncoder().encode(`${clientId}:${clientSecret}`);
@@ -32,6 +28,17 @@ function encodeBasicCredentials(clientId: string, clientSecret: string): string 
     binary += String.fromCharCode(bytes[i]!);
   }
   return btoa(binary);
+}
+
+function asNonEmptyString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  return value as Record<string, unknown>;
 }
 
 export class GenericOAuthProvider implements DynamicOAuthProvider {
@@ -108,8 +115,9 @@ export class GenericOAuthProvider implements DynamicOAuthProvider {
       code,
       redirect_uri: redirectUri,
     });
-    if (this.usePkce && options?.codeVerifier) {
-      body.set("code_verifier", options.codeVerifier);
+    const codeVerifier = options?.codeVerifier?.trim();
+    if (this.usePkce && codeVerifier) {
+      body.set("code_verifier", codeVerifier);
     }
 
     const headers: Record<string, string> = {
@@ -118,7 +126,7 @@ export class GenericOAuthProvider implements DynamicOAuthProvider {
       "User-Agent": "OpenRin/1.0",
     };
 
-    if (this.config.tokenAuthMethod === "client_secret_basic") {
+    if (this.config.tokenAuthMethod === "client_secret_basic" && this.config.clientSecret) {
       headers.Authorization = `Basic ${encodeBasicCredentials(
         this.config.clientId,
         this.config.clientSecret,
@@ -138,19 +146,33 @@ export class GenericOAuthProvider implements DynamicOAuthProvider {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
-    const tokenData = (await tokenRes.json().catch(() => ({}))) as OAuthTokenResponse;
     if (!tokenRes.ok) {
-      const detail = tokenData.error_description || tokenData.error || `HTTP ${tokenRes.status}`;
+      const errorData = asRecord(
+        await readBoundedJson(
+          tokenRes,
+          TOKEN_RESPONSE_MAX_BYTES,
+          "OAuth token error response",
+        ).catch(() => null),
+      );
+      const detail =
+        asNonEmptyString(errorData?.error_description) ||
+        asNonEmptyString(errorData?.error) ||
+        `HTTP ${tokenRes.status}`;
       throw new Error(`OAuth token exchange failed for "${this.id}": ${detail}`);
     }
 
-    const accessToken = tokenData.access_token?.trim() ?? "";
-    const idTokenClaims = tokenData.id_token ? decodeJwtPayload(tokenData.id_token) : null;
+    const tokenData =
+      asRecord(await readBoundedJson(tokenRes, TOKEN_RESPONSE_MAX_BYTES, "OAuth token response")) ??
+      {};
+
+    const accessToken = asNonEmptyString(tokenData.access_token);
+    const idToken = asNonEmptyString(tokenData.id_token);
+    const idTokenClaims = idToken ? decodeJwtPayload(idToken) : null;
 
     if (!accessToken && !idTokenClaims) {
       throw new Error(
-        tokenData.error_description ||
-          tokenData.error ||
+        asNonEmptyString(tokenData.error_description) ||
+          asNonEmptyString(tokenData.error) ||
           `OAuth token response for "${this.id}" is missing access_token`,
       );
     }
@@ -167,22 +189,21 @@ export class GenericOAuthProvider implements DynamicOAuthProvider {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (!userRes.ok) {
+        await cancelResponseBody(userRes);
         if (!idTokenClaims) {
           throw new Error(`OAuth userinfo fetch failed for "${this.id}" (${userRes.status})`);
         }
       } else {
-        const parsed: unknown = await userRes.json().catch(() => null);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          userinfoClaims = parsed as Record<string, unknown>;
-        }
+        const parsed = await readBoundedJson(
+          userRes,
+          USERINFO_RESPONSE_MAX_BYTES,
+          "OAuth userinfo response",
+        );
+        userinfoClaims = asRecord(parsed);
       }
     }
 
-    const mergedClaims: Record<string, unknown> = {
-      ...(idTokenClaims ?? {}),
-      ...(userinfoClaims ?? {}),
-    };
-
+    const mergedClaims = mergeClaimsObjects(idTokenClaims, userinfoClaims);
     if (Object.keys(mergedClaims).length === 0) {
       throw new Error(
         `OAuth provider "${this.id}" returned neither userinfo claims nor a decodable id_token`,
@@ -195,7 +216,7 @@ export class GenericOAuthProvider implements DynamicOAuthProvider {
         preset: this.config.preset,
         claimMapping: this.config.claimMapping,
       },
-      accessToken || tokenData.id_token || "",
+      accessToken || idToken,
     );
   }
 }

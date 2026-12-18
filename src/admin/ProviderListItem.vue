@@ -3,7 +3,7 @@ import { useAdminI18n } from "@openrin/admin-runtime";
 import { RinBadge, RinButton, RinCheckbox, RinCode, RinRow } from "@openrin/ui";
 import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-vue-next";
 import { computed } from "vue";
-import type { AdminGenericOAuthProvider } from "../lib/types.ts";
+import { type AdminGenericOAuthProvider, allowsPublicPkceClient } from "../lib/types.ts";
 import { buildCallbackUrl, resolveProviderIcon } from "./provider-form.ts";
 
 const props = defineProps<{
@@ -22,10 +22,7 @@ const emit = defineEmits<{
 const { t } = useAdminI18n();
 
 const needsSecret = computed(() => {
-  const allowsPublicPkce =
-    props.provider.usePkce &&
-    (props.provider.preset === "oidc" || props.provider.preset === "custom");
-  if (allowsPublicPkce) return false;
+  if (allowsPublicPkceClient(props.provider)) return false;
   return !props.provider.hasClientSecret && !props.provider.clientSecret.trim();
 });
 

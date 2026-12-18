@@ -16,12 +16,7 @@ import {
 } from "@openrin/ui";
 import { computed, ref, watch } from "vue";
 import { OAUTH_PRESET_LIST } from "../lib/presets.ts";
-import {
-  type AdminGenericOAuthProvider,
-  type GenericOAuthPresetId,
-  isReservedProviderId,
-  PROVIDER_ID_PATTERN,
-} from "../lib/types.ts";
+import type { AdminGenericOAuthProvider, GenericOAuthPresetId } from "../lib/types.ts";
 import ProviderAdvancedFields from "./ProviderAdvancedFields.vue";
 import {
   applyPresetToDraft,
@@ -33,6 +28,7 @@ import {
   providerFromDraft,
   resolveProviderIcon,
   validateProviderDraft,
+  validateProviderId,
 } from "./provider-form.ts";
 
 const props = defineProps<{
@@ -62,14 +58,8 @@ const callbackUrl = computed(() => buildCallbackUrl(draft.value.id));
 const showIssuerInPrimary = computed(() => draft.value.preset === "oidc");
 
 const liveIdError = computed(() => {
-  const normalized = draft.value.id.trim().toLowerCase();
-  if (!normalized) return "";
-  if (isReservedProviderId(normalized)) return t("oauthOidc.errReservedId", { id: normalized });
-  if (!PROVIDER_ID_PATTERN.test(normalized)) return t("oauthOidc.errInvalidId");
-  if (normalized !== props.provider?.id && props.existingIds.has(normalized)) {
-    return t("oauthOidc.errDuplicateId", { id: normalized });
-  }
-  return "";
+  if (!draft.value.id.trim()) return "";
+  return validateProviderId(draft.value.id, props.existingIds, props.provider?.id ?? null, t) ?? "";
 });
 
 const roleOptions = computed<RinSelectOption[]>(() => [
