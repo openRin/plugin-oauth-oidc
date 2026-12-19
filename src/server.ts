@@ -78,12 +78,20 @@ export const oauthOidcServerPlugin = defineServerPlugin({
   name: "Generic OAuth2 / OIDC",
   description: "Multi-provider OAuth2 and OpenID Connect (OIDC) login plugin",
   defaultEnabled: true,
-  inject: { required: ["auth"] },
+  inject: { required: ["auth"], optional: ["router"] },
   apply(ctx) {
     const auth = ctx.require("auth") as AuthServiceWithResolver;
     const resolver = createOAuthOidcResolver();
     if (typeof auth.registerOAuthProviderResolver === "function") {
       ctx.onDispose(auth.registerOAuthProviderResolver(resolver));
+    }
+    const router = typeof ctx.service === "function" ? ctx.service("router") : undefined;
+    if (router) {
+      ctx.onDispose(
+        router.lazy("/v1/admin/oauth-oidc", () =>
+          import("./server/routes.ts").then((m) => m.createAdminOAuthOidcRoutes()),
+        ),
+      );
     }
     ctx.on("admin:settings-sections", (sections) => [...sections, oauthOidcSettingsSection]);
   },

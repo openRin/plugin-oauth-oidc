@@ -2,7 +2,7 @@
 import { useAdminI18n } from "@openrin/admin-runtime";
 import { RinColumn, RinGrid, RinInput, RinSelect, type RinSelectOption } from "@openrin/ui";
 import { ChevronDown, ChevronRight } from "lucide-vue-next";
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { PROVIDER_ICON_OPTIONS } from "../lib/presets.ts";
 import type { ProviderDraft } from "./provider-form.ts";
 
@@ -17,6 +17,27 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useAdminI18n();
+const claimsOpen = ref(false);
+
+function hasCustomClaims(draft: ProviderDraft): boolean {
+  return Boolean(
+    draft.claimIdField.trim() ||
+      draft.claimUsernameField.trim() ||
+      draft.claimDisplayNameField.trim() ||
+      draft.claimEmailField.trim() ||
+      draft.claimAvatarField.trim(),
+  );
+}
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    if (isOpen) {
+      claimsOpen.value = hasCustomClaims(props.draft);
+    }
+  },
+  { immediate: true },
+);
 
 const tokenAuthOptions = computed<RinSelectOption[]>(() => [
   { value: "client_secret_post", label: t("oauthOidc.tokenAuthPost") },
@@ -103,61 +124,77 @@ const iconOptions = computed<RinSelectOption[]>(() =>
         />
       </RinGrid>
 
-      <RinColumn :gap="2" class="oidc-claims-box">
-        <span class="rin-text" data-size="xs" data-weight="semibold">
-          {{ t("oauthOidc.claimMappingHeading") }}
-        </span>
-        <RinGrid :cols="2" :gap="3">
-          <RinInput
-            id="oidc-claim-id"
-            v-model="props.draft.claimIdField"
-            :label="t('oauthOidc.claimIdLabel')"
-            placeholder="sub"
-          />
-          <RinInput
-            id="oidc-claim-user"
-            v-model="props.draft.claimUsernameField"
-            :label="t('oauthOidc.claimUsernameLabel')"
-            placeholder="preferred_username"
-          />
-          <RinInput
-            id="oidc-claim-name"
-            v-model="props.draft.claimDisplayNameField"
-            :label="t('oauthOidc.claimDisplayNameLabel')"
-            placeholder="name"
-          />
-          <RinInput
-            id="oidc-claim-email"
-            v-model="props.draft.claimEmailField"
-            :label="t('oauthOidc.claimEmailLabel')"
-            placeholder="email"
-          />
-          <RinInput
-            id="oidc-claim-avatar"
-            v-model="props.draft.claimAvatarField"
-            :label="t('oauthOidc.claimAvatarLabel')"
-            placeholder="picture"
-          />
-        </RinGrid>
-      </RinColumn>
+      <div class="oidc-claims-wrap">
+        <button
+          type="button"
+          class="oidc-claims-toggle"
+          :aria-expanded="claimsOpen"
+          @click="claimsOpen = !claimsOpen"
+        >
+          <ChevronDown v-if="claimsOpen" :size="14" />
+          <ChevronRight v-else :size="14" />
+          <span class="rin-text" data-size="xs" data-weight="medium">
+            {{ t("oauthOidc.claimMappingHeading") }}
+          </span>
+        </button>
+
+        <RinColumn v-if="claimsOpen" :gap="2" class="oidc-claims-body">
+          <span class="rin-text" data-size="xs" data-tone="muted">
+            {{ t("oauthOidc.claimMappingHint") }}
+          </span>
+          <RinGrid :cols="2" :gap="3">
+            <RinInput
+              id="oidc-claim-id"
+              v-model="props.draft.claimIdField"
+              :label="t('oauthOidc.claimIdLabel')"
+              placeholder="sub"
+            />
+            <RinInput
+              id="oidc-claim-user"
+              v-model="props.draft.claimUsernameField"
+              :label="t('oauthOidc.claimUsernameLabel')"
+              placeholder="preferred_username"
+            />
+            <RinInput
+              id="oidc-claim-name"
+              v-model="props.draft.claimDisplayNameField"
+              :label="t('oauthOidc.claimDisplayNameLabel')"
+              placeholder="name"
+            />
+            <RinInput
+              id="oidc-claim-email"
+              v-model="props.draft.claimEmailField"
+              :label="t('oauthOidc.claimEmailLabel')"
+              placeholder="email"
+            />
+            <RinInput
+              id="oidc-claim-avatar"
+              v-model="props.draft.claimAvatarField"
+              :label="t('oauthOidc.claimAvatarLabel')"
+              placeholder="picture"
+            />
+          </RinGrid>
+        </RinColumn>
+      </div>
     </RinColumn>
   </div>
 </template>
 
 <style scoped lang="less">
-.oidc-advanced-wrap {
+.oidc-advanced-wrap,
+.oidc-claims-wrap {
   border: 1px solid var(--rin-border);
   border-radius: var(--rin-radius-md);
   background: var(--rin-surface);
   overflow: hidden;
 }
 
-.oidc-advanced-toggle {
+.oidc-advanced-toggle,
+.oidc-claims-toggle {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   width: 100%;
-  padding: 0.65rem 0.85rem;
   border: 0;
   background: transparent;
   color: var(--rin-text);
@@ -174,13 +211,26 @@ const iconOptions = computed<RinSelectOption[]>(() =>
   }
 }
 
+.oidc-advanced-toggle {
+  padding: 0.65rem 0.85rem;
+}
+
+.oidc-claims-toggle {
+  padding: 0.5rem 0.75rem;
+  color: var(--rin-text-muted);
+
+  &:hover {
+    color: var(--rin-text);
+  }
+}
+
 .oidc-advanced-body {
   padding: 0.85rem;
   border-top: 1px solid var(--rin-border);
 }
 
-.oidc-claims-box {
-  padding-top: 0.5rem;
+.oidc-claims-body {
+  padding: 0.75rem;
   border-top: 1px solid var(--rin-border);
 }
 </style>

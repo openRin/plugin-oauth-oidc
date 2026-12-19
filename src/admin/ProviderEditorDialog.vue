@@ -17,6 +17,7 @@ import {
 import { computed, ref, watch } from "vue";
 import { OAUTH_PRESET_LIST } from "../lib/presets.ts";
 import type { AdminGenericOAuthProvider, GenericOAuthPresetId } from "../lib/types.ts";
+import OidcDiscoveryBox from "./OidcDiscoveryBox.vue";
 import ProviderAdvancedFields from "./ProviderAdvancedFields.vue";
 import {
   applyPresetToDraft,
@@ -173,18 +174,7 @@ function handleApply() {
         </span>
       </RinColumn>
 
-      <RinColumn v-if="showIssuerInPrimary" :gap="1">
-        <RinInput
-          id="oidc-issuer-primary"
-          v-model="draft.issuerUrl"
-          type="url"
-          :label="t('oauthOidc.issuerUrlLabel')"
-          :placeholder="t('oauthOidc.issuerUrlPlaceholder')"
-        />
-        <span class="rin-text" data-size="xs" data-tone="muted">
-          {{ t("oauthOidc.issuerUrlHint") }}
-        </span>
-      </RinColumn>
+      <OidcDiscoveryBox v-if="showIssuerInPrimary" :draft="draft" />
 
       <RinGrid :cols="2" :gap="3">
         <RinInput

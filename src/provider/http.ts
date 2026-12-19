@@ -1,10 +1,64 @@
 export const DEFAULT_MAX_JSON_BYTES = 64 * 1024;
+export const DEFAULT_MAX_REDIRECTS = 3;
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+export interface SafeRedirectFetchOptions {
+  fetchImpl?: typeof fetch;
+  maxRedirects?: number;
+  validateUrl: (url: string) => string;
+}
+
+export interface SafeRedirectFetchResult {
+  res: Response;
+  finalUrl: string;
+}
 
 export async function cancelResponseBody(res: Response): Promise<void> {
   try {
     await res.body?.cancel();
   } catch {
     // Best-effort connection cleanup
+  }
+}
+
+export async function fetchWithSafeRedirects(
+  initialUrl: string,
+  init: RequestInit,
+  options: SafeRedirectFetchOptions,
+): Promise<SafeRedirectFetchResult> {
+  const fetchFn = options.fetchImpl ?? fetch;
+  const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
+  let currentUrl = options.validateUrl(initialUrl);
+  let currentInit: RequestInit = { ...init, redirect: "manual" };
+
+  for (let hop = 0; ; hop++) {
+    const res = await fetchFn(currentUrl, currentInit);
+    if (!REDIRECT_STATUSES.has(res.status)) {
+      return { res, finalUrl: currentUrl };
+    }
+
+    const location = res.headers.get("location")?.trim();
+    await cancelResponseBody(res);
+
+    if (!location) {
+      throw new Error(`Redirect (${res.status}) missing Location header for ${currentUrl}`);
+    }
+    if (hop >= maxRedirects) {
+      throw new Error(`Too many redirects (>${maxRedirects}) while fetching ${initialUrl}`);
+    }
+
+    let resolved: string;
+    try {
+      resolved = new URL(location, currentUrl).toString();
+    } catch {
+      throw new Error(`Invalid redirect URL "${location}" from ${currentUrl}`);
+    }
+
+    currentUrl = options.validateUrl(resolved);
+    if (res.status === 303 && currentInit.method && currentInit.method !== "GET") {
+      currentInit = { ...currentInit, method: "GET", body: undefined };
+    }
   }
 }
 

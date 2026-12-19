@@ -8,7 +8,7 @@ Once configured, enabled providers automatically appear on the **Admin Login** p
 
 - **Dynamic Multi-Provider Registry**: Registers providers dynamically via `auth.registerOAuthProviderResolver` alongside built-in GitHub OAuth (`github` is reserved to avoid conflicts).
 - **One-Click Presets**: Built-in presets for **Google**, **Microsoft**, **Discord**, **GitLab**, **OIDC Discovery**, and **Custom OAuth2**.
-- **OIDC Discovery with Bounded Cache**: Provide an `Issuer URL` to auto-discover `/.well-known/openid-configuration` with a bounded TTL cache (max 32 entries, 10-minute TTL) and strict HTTPS + SSRF validation.
+- **OIDC Discovery & One-Click Test**: Provide an `Issuer URL` and click **Discover & Test** to fetch `/.well-known/openid-configuration` over HTTPS, auto-fill endpoints, and see immediate success or diagnostic feedback (supports up to 3 safe HTTPS redirects with per-hop SSRF validation, a 128 KiB response cap, and a bounded TTL cache: max 32 entries, 10-minute TTL).
 - **PKCE S256 & Flexible Client Auth**: Enables PKCE (`S256`) by default and supports both `client_secret_post` and `client_secret_basic` token authentication methods.
 - **Userinfo + ID Token Fallback**: Fetches `userinfo_endpoint` when configured and also decodes JWT `id_token` claims returned over TLS from the token endpoint (allowing OIDC providers without a userinfo endpoint). Supports nested dot-path claim mapping and Discord CDN avatar URL derivation.
 - **Secret Preservation**: Stored privately in `site_settings` under `oauth.oidc.providers` (`is_public = 0`). Raw client secrets are never returned to the Admin UI and are preserved automatically when omitted on save.
@@ -68,17 +68,17 @@ The Admin editor displays the exact live Callback URL with a one-click Copy butt
 
 1. In GitLab (`gitlab.com` or self-hosted), create an OAuth application under **User Settings / Admin → Applications**.
 2. Set callback URL to `https://<your-domain>/api/v1/auth/oauth/gitlab/callback` and enable `openid`, `email`, and `profile` scopes.
-3. Choose the **GitLab** preset. For self-hosted GitLab, expand **Advanced endpoints & claim mapping** and point the URLs to your instance.
+3. Choose the **GitLab** preset. For self-hosted GitLab, expand **Advanced settings (optional)** and point the URLs to your instance.
 
 ### OIDC Discovery (Authentik / Keycloak / Authelia / Okta)
 
 1. Choose the **OIDC Discovery** preset and assign a slug (e.g. `authentik` or `keycloak`).
-2. Enter the **Issuer URL** (e.g. `https://auth.example.com/application/o/rin`) — authorization, token, and userinfo endpoints are discovered automatically.
+2. Enter the **Issuer URL** (e.g. `https://auth.example.com/application/o/rin`) and click **Discover & Test** — authorization, token, and userinfo endpoints are filled automatically (and PKCE S256 is enabled if supported), with clear inline success or error details.
 3. Enter your **Client ID** and **Client Secret** (public PKCE clients may omit the client secret when **PKCE S256** is enabled).
 
 ### Custom OAuth2
 
-Selecting **Custom OAuth2** expands the advanced panel so you can configure:
+Selecting **Custom OAuth2** expands **Advanced settings (optional)** (while **User profile field mapping** stays collapsed by default unless custom claims are configured), so you can configure:
 
 - **Authorization URL**, **Token URL**, and optional **Userinfo URL** (must be public `https://` URLs)
 - **Scopes** and **Token auth method** (`client_secret_post` or `client_secret_basic`)

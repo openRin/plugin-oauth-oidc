@@ -28,8 +28,8 @@
   "server": "./src/server.ts",
   "admin": "./src/admin.ts",
   "serverCapabilities": {
-    "routes": [],
+    "routes": ["/v1/admin/oauth-oidc"],
     "events": ["admin:settings-sections"],
-    "services": ["auth"]
+    "services": ["auth", "router"]
   }
 }

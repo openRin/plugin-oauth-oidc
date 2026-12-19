@@ -8,7 +8,7 @@
 
 - **多提供商动态注册**：通过 `auth.registerOAuthProviderResolver` 动态挂载多个 OAuth2 / OIDC 提供商，与内置 GitHub OAuth 和平共存（系统保留 `github` 标识以避免冲突）。
 - **一键内置预设**：开箱即用支持 **Google**、**Microsoft**、**Discord**、**GitLab**、**OIDC 自动发现** 与 **自定义 OAuth2**。
-- **OIDC 自动发现与缓存**：填写 `Issuer URL` 即可自动拉取 `/.well-known/openid-configuration`，内置有界 TTL 缓存（最多 32 条、10 分钟有效期）与严格 HTTPS + SSRF 防护。
+- **OIDC 自动发现与一键检测**：填写 `Issuer URL` 后点击 **自动发现并检测** 即可通过 HTTPS 拉取 `/.well-known/openid-configuration` 并自动填充端点（支持最多 3 跳安全 HTTPS 重定向、逐跳 SSRF 校验、128 KiB 响应上限与有界 TTL 缓存：最多 32 条、10 分钟有效期），并即时展示检测结果与错误信息。
 - **PKCE S256 与灵活鉴权**：默认开启 PKCE（`S256`），支持 `client_secret_post` 与 `client_secret_basic` 两种 Token 端点鉴权方式。
 - **Userinfo 与 ID Token 双回退**：优先请求 `userinfo_endpoint`，在 OIDC 省略 `userinfoUrl` 时可自动解码经由 TLS Token 端点返回的 JWT `id_token` 载荷；支持点路径 Claim 映射与 Discord CDN 头像 URL 自动拼接。
 - **密钥零泄露**：配置存储在 `site_settings`（键 `oauth.oidc.providers`，`is_public = 0`），管理后台仅返回 `hasClientSecret` 标记，编辑其他字段时自动保留原有 `clientSecret`。
@@ -68,17 +68,17 @@ https://<你的域名>/api/v1/auth/oauth/<provider-id>/callback
 
 1. 在 GitLab（`gitlab.com` 或自建实例）中进入 **User Settings / Admin → Applications**。
 2. 添加回调地址 `https://<你的域名>/api/v1/auth/oauth/gitlab/callback`，勾选 `openid`、`email`、`profile`。
-3. 在插件设置中选择 **GitLab** 预设；如使用自建 GitLab，展开 **高级端点与 Claim 映射** 填入自建实例的 `Issuer URL` 与端点地址即可。
+3. 在插件设置中选择 **GitLab** 预设；如使用自建 GitLab，展开 **高级设置（一般无需修改）** 填入自建实例的 `Issuer URL` 与端点地址即可。
 
 ### OIDC 自动发现（Authentik / Keycloak / Authelia / Okta）
 
 1. 选择 **OIDC 自动发现** 预设，设置易辨识的 Slug（如 `authentik` 或 `keycloak`）。
-2. 填入 **Issuer URL**（例如 `https://auth.example.com/application/o/rin`），无需手动填写各个端点 URL。
+2. 填入 **Issuer URL**（例如 `https://auth.example.com/application/o/rin`），点击 **自动发现并检测**；成功时会自动填充 Authorization / Token / Userinfo 端点并在支持时自动开启 PKCE，失败时直接显示具体诊断原因。
 3. 填入 **Client ID** 与 **Client Secret**（公开 PKCE 客户端可留空 Secret，并保持开启 **PKCE S256**）。
 
 ### 自定义 OAuth2
 
-选择 **自定义 OAuth2** 预设后，高级区域会自动展开，可手动配置：
+选择 **自定义 OAuth2** 预设后，高级设置区域会自动展开（其中的「用户信息字段映射」默认折叠，标准 OIDC/OAuth2 提供商无需填写），可按需配置：
 
 - **Authorization URL**、**Token URL**、**Userinfo URL**（均为必填/可选的公网 `https://` 地址）
 - **权限范围（Scopes）** 与 **Token 鉴权方式**（`client_secret_post` 或 `client_secret_basic`）

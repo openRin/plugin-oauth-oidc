@@ -104,7 +104,7 @@ describe("OIDC discovery & bounded TTL cache", () => {
     ).rejects.toThrow(/not allowed/i);
   });
 
-  test("passes AbortSignal timeout and redirect:error on discovery fetch", async () => {
+  test("passes AbortSignal timeout and redirect:manual on discovery fetch", async () => {
     let capturedInit: RequestInit | undefined;
     const mockFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
       capturedInit = init;
@@ -118,15 +118,124 @@ describe("OIDC discovery & bounded TTL cache", () => {
     }) as unknown as typeof fetch;
 
     await discoverOidcEndpoints("https://auth.example.com", { fetchImpl: mockFetch });
-    expect(capturedInit?.redirect).toBe("error");
+    expect(capturedInit?.redirect).toBe("manual");
     expect(capturedInit?.signal).toBeInstanceOf(AbortSignal);
   });
 
-  test("rejects oversized discovery responses via Content-Length and streaming body", async () => {
+  test("follows safe HTTPS redirects (301/302/308) including relative Location and returns final discoveryUrl", async () => {
+    const visited: string[] = [];
+    const mockFetch = (async (input: string | URL | Request) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      visited.push(url);
+      if (visited.length === 1) {
+        return new Response(null, {
+          status: 301,
+          headers: { Location: "/v2/.well-known/openid-configuration" },
+        });
+      }
+      if (visited.length === 2) {
+        return new Response(null, {
+          status: 308,
+          headers: {
+            Location: "https://sso.example.com/realms/main/.well-known/openid-configuration",
+          },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          issuer: "https://sso.example.com/realms/main",
+          authorization_endpoint: "https://sso.example.com/realms/main/auth",
+          token_endpoint: "https://sso.example.com/realms/main/token",
+          userinfo_endpoint: "https://sso.example.com/realms/main/userinfo",
+          scopes_supported: ["openid", "profile", "email", "openid", "  "],
+          code_challenge_methods_supported: ["plain", "S256"],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+
+    const doc = await discoverOidcEndpoints("https://alias.example.com", { fetchImpl: mockFetch });
+    expect(visited).toEqual([
+      "https://alias.example.com/.well-known/openid-configuration",
+      "https://alias.example.com/v2/.well-known/openid-configuration",
+      "https://sso.example.com/realms/main/.well-known/openid-configuration",
+    ]);
+    expect(doc.discoveryUrl).toBe(
+      "https://sso.example.com/realms/main/.well-known/openid-configuration",
+    );
+    expect(doc.issuer).toBe("https://sso.example.com/realms/main");
+    expect(doc.scopesSupported).toEqual(["openid", "profile", "email"]);
+    expect(doc.pkceSupported).toBe(true);
+  });
+
+  test("blocks redirects to non-HTTPS, private/metadata hosts, and >3 hops", async () => {
+    const httpRedirectFetch = (async () =>
+      new Response(null, {
+        status: 302,
+        headers: { Location: "http://auth.example.com/.well-known/openid-configuration" },
+      })) as unknown as typeof fetch;
+    await expect(
+      discoverOidcEndpoints("https://redir-http.example.com", { fetchImpl: httpRedirectFetch }),
+    ).rejects.toThrow(/https:\/\//i);
+
+    const ssrfRedirectFetch = (async () =>
+      new Response(null, {
+        status: 302,
+        headers: { Location: "https://169.254.169.254/latest/meta-data/" },
+      })) as unknown as typeof fetch;
+    await expect(
+      discoverOidcEndpoints("https://redir-ssrf.example.com", { fetchImpl: ssrfRedirectFetch }),
+    ).rejects.toThrow(/not allowed/i);
+
+    const loopFetch = (async () =>
+      new Response(null, {
+        status: 302,
+        headers: { Location: "https://loop.example.com/.well-known/openid-configuration" },
+      })) as unknown as typeof fetch;
+    await expect(
+      discoverOidcEndpoints("https://loop.example.com", { fetchImpl: loopFetch }),
+    ).rejects.toThrow(/too many redirects/i);
+  });
+
+  test("forceRefresh bypasses discovery TTL cache", async () => {
+    let calls = 0;
+    const mockFetch = (async () => {
+      calls++;
+      return new Response(
+        JSON.stringify({
+          authorization_endpoint: `https://auth.example.com/v${calls}/auth`,
+          token_endpoint: `https://auth.example.com/v${calls}/token`,
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const first = await discoverOidcEndpoints("https://refresh.example.com", {
+      fetchImpl: mockFetch,
+    });
+    expect(first.authorizationEndpoint).toBe("https://auth.example.com/v1/auth");
+    expect(calls).toBe(1);
+
+    const cached = await discoverOidcEndpoints("https://refresh.example.com", {
+      fetchImpl: mockFetch,
+    });
+    expect(cached.authorizationEndpoint).toBe("https://auth.example.com/v1/auth");
+    expect(calls).toBe(1);
+
+    const refreshed = await discoverOidcEndpoints("https://refresh.example.com", {
+      fetchImpl: mockFetch,
+      forceRefresh: true,
+    });
+    expect(refreshed.authorizationEndpoint).toBe("https://auth.example.com/v2/auth");
+    expect(calls).toBe(2);
+  });
+
+  test("rejects oversized discovery responses via Content-Length and streaming body (>128 KiB)", async () => {
     const headerOversizedFetch = (async () =>
       new Response("{}", {
         status: 200,
-        headers: { "Content-Length": String(128 * 1024) },
+        headers: { "Content-Length": String(200 * 1024) },
       })) as unknown as typeof fetch;
 
     await expect(
@@ -138,7 +247,7 @@ describe("OIDC discovery & bounded TTL cache", () => {
       const stream = new ReadableStream<Uint8Array>({
         pull(controller) {
           chunksEmitted++;
-          controller.enqueue(new Uint8Array(16 * 1024).fill(65));
+          controller.enqueue(new Uint8Array(32 * 1024).fill(65));
           if (chunksEmitted > 10) controller.close();
         },
       });
