@@ -38,7 +38,13 @@ function resolveD1(env: Record<string, unknown>, explicitDb?: unknown): D1Databa
   return undefined;
 }
 
-export const oauthOidcSettingsSection: AdminSettingsSection = {
+type OAuthOidcSettingsWriteCtx = Parameters<AdminSettingsSection["write"]>[0] & {
+  prevByKey?: ReadonlyMap<string, string>;
+};
+
+export const oauthOidcSettingsSection: Omit<AdminSettingsSection, "write"> & {
+  write(ctx: OAuthOidcSettingsWriteCtx): void | Promise<void>;
+} = {
   id: OAUTH_OIDC_SECTION_ID,
   read({ byKey }) {
     const stored = parseStoredJson(byKey.get(OAUTH_OIDC_SETTING_KEY));
@@ -46,20 +52,24 @@ export const oauthOidcSettingsSection: AdminSettingsSection = {
       providers: stored.providers.map(toAdminProvider),
     };
   },
-  async write({ input, env, updates }) {
+  async write({ input, env, updates, prevByKey }) {
     if (!Object.hasOwn(input, "providers")) {
       return;
     }
 
-    const db = resolveD1(env);
     let existing = DEFAULT_OAUTH_OIDC_CONFIG;
-    if (db) {
-      const rawExisting = await readSetting<StoredGenericOAuthConfig>(
-        db,
-        OAUTH_OIDC_SETTING_KEY,
-        DEFAULT_OAUTH_OIDC_CONFIG,
-      );
-      existing = normalizeStoredConfig(rawExisting);
+    if (prevByKey) {
+      existing = parseStoredJson(prevByKey.get(OAUTH_OIDC_SETTING_KEY));
+    } else {
+      const db = resolveD1(env);
+      if (db) {
+        const rawExisting = await readSetting<StoredGenericOAuthConfig>(
+          db,
+          OAUTH_OIDC_SETTING_KEY,
+          DEFAULT_OAUTH_OIDC_CONFIG,
+        );
+        existing = normalizeStoredConfig(rawExisting);
+      }
     }
 
     let nextProviders: StoredGenericOAuthConfig["providers"];
