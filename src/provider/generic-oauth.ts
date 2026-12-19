@@ -47,10 +47,15 @@ export class GenericOAuthProvider implements DynamicOAuthProvider {
 
   constructor(
     private readonly config: StoredGenericOAuthProvider,
-    private readonly fetchImpl: typeof fetch = fetch,
+    private readonly fetchImpl?: typeof fetch,
   ) {
     this.id = config.id;
     this.usePkce = Boolean(config.usePkce);
+  }
+
+  private runFetch(url: string, init: RequestInit): Promise<Response> {
+    const fn = this.fetchImpl;
+    return fn && fn !== globalThis.fetch ? fn(url, init) : fetch(url, init);
   }
 
   private async resolveEndpoints(): Promise<ResolvedEndpoints> {
@@ -138,7 +143,7 @@ export class GenericOAuthProvider implements DynamicOAuthProvider {
       }
     }
 
-    const tokenRes = await this.fetchImpl(endpoints.tokenUrl, {
+    const tokenRes = await this.runFetch(endpoints.tokenUrl, {
       method: "POST",
       headers,
       body: body.toString(),
@@ -179,7 +184,7 @@ export class GenericOAuthProvider implements DynamicOAuthProvider {
 
     let userinfoClaims: Record<string, unknown> | null = null;
     if (endpoints.userinfoUrl && accessToken) {
-      const userRes = await this.fetchImpl(endpoints.userinfoUrl, {
+      const userRes = await this.runFetch(endpoints.userinfoUrl, {
         headers: {
           Accept: "application/json",
           Authorization: `Bearer ${accessToken}`,

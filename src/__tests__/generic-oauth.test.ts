@@ -305,4 +305,60 @@ describe("GenericOAuthProvider", () => {
       ),
     ).rejects.toThrow(/missing access_token/i);
   });
+
+  test("never binds fetch `this` receiver to GenericOAuthProvider instance (workerd Illegal invocation)", async () => {
+    async function strictFetch(this: unknown, input: string | URL | Request): Promise<Response> {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError("Illegal invocation: incorrect `this` reference");
+      }
+      const url = requestUrl(input);
+      if (url.endsWith("/.well-known/openid-configuration")) {
+        return new Response(
+          JSON.stringify({
+            authorization_endpoint: "https://idp.example.com/authorize",
+            token_endpoint: "https://idp.example.com/token",
+            userinfo_endpoint: "https://idp.example.com/userinfo",
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === "https://idp.example.com/token") {
+        return new Response(JSON.stringify({ access_token: "strict-tok" }), { status: 200 });
+      }
+      if (url === "https://idp.example.com/userinfo") {
+        return new Response(JSON.stringify({ sub: "strict-user", name: "Strict" }), {
+          status: 200,
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }
+
+    // 1. Explicit fetchImpl passed to constructor
+    const explicitProvider = new GenericOAuthProvider(
+      makeConfig({ issuerUrl: "https://idp.example.com", authorizationUrl: "", tokenUrl: "" }),
+      strictFetch as unknown as typeof fetch,
+    );
+    const explicitProfile = await explicitProvider.exchangeCodeForProfile(
+      "code-1",
+      "https://blog.example.com/cb",
+    );
+    expect(explicitProfile.providerUserId).toBe("strict-user");
+
+    // 2. Default global fetch fallback
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = strictFetch as unknown as typeof fetch;
+    try {
+      clearOidcDiscoveryCache();
+      const defaultProvider = new GenericOAuthProvider(
+        makeConfig({ issuerUrl: "https://idp.example.com", authorizationUrl: "", tokenUrl: "" }),
+      );
+      const defaultProfile = await defaultProvider.exchangeCodeForProfile(
+        "code-2",
+        "https://blog.example.com/cb",
+      );
+      expect(defaultProfile.providerUserId).toBe("strict-user");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

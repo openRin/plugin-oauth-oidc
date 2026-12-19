@@ -27,13 +27,15 @@ export async function fetchWithSafeRedirects(
   init: RequestInit,
   options: SafeRedirectFetchOptions,
 ): Promise<SafeRedirectFetchResult> {
-  const fetchFn = options.fetchImpl ?? fetch;
+  const fetchFn = options.fetchImpl;
   const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
   let currentUrl = options.validateUrl(initialUrl);
   let currentInit: RequestInit = { ...init, redirect: "manual" };
 
   for (let hop = 0; ; hop++) {
-    const res = await fetchFn(currentUrl, currentInit);
+    const res = await (fetchFn && fetchFn !== globalThis.fetch
+      ? fetchFn(currentUrl, currentInit)
+      : fetch(currentUrl, currentInit));
     if (!REDIRECT_STATUSES.has(res.status)) {
       return { res, finalUrl: currentUrl };
     }
