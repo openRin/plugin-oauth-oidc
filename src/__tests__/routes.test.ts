@@ -34,7 +34,7 @@ describe("POST /v1/admin/oauth-oidc/discover", () => {
     clearOidcDiscoveryCache();
   });
 
-  test("returns 200 with discovered endpoints and X-Rin-Cache-Scope: none for admin", async () => {
+  test("returns 200 with discovered endpoints for admin", async () => {
     const mockFetch = (async () =>
       new Response(
         JSON.stringify({
@@ -58,7 +58,6 @@ describe("POST /v1/admin/oauth-oidc/discover", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(res.headers.get("X-Rin-Cache-Scope")).toBe("none");
     const json = (await res.json()) as Record<string, unknown>;
     expect(json).toEqual({
       ok: true,

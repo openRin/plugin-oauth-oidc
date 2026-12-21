@@ -2,7 +2,6 @@ import { v } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
-import { setCacheScope, skipD1Bookmark } from "@openrin/server/cache-scope";
 import { AppError } from "@openrin/server/errors";
 import { discoverOidcEndpoints } from "../provider/discovery.ts";
 
@@ -31,8 +30,7 @@ export function createAdminOAuthOidcRoutes(options?: AdminOAuthOidcRoutesOptions
   const app = new Router<ServerEnv>();
 
   app.post("/discover", requirePermission("site:manage"), async (c) => {
-    setCacheScope(c, "none");
-    skipD1Bookmark(c);
+    c.header("X-Rin-Skip-D1-Bookmark", "1");
 
     let rawBody: unknown;
     try {
