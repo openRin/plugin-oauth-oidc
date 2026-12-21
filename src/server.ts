@@ -50,7 +50,7 @@ async function loadProviders(
   ctx: AuthMethodRuntimeContext,
 ): Promise<readonly StoredGenericOAuthProvider[]> {
   const db = ctx.db as unknown as D1Database;
-  const envDb = (ctx.env as { DB?: unknown }).DB;
+  const envDb = ctx.env.DB;
   const cacheKey = envDb !== null && typeof envDb === "object" ? envDb : db;
   const config = await readCachedOAuthOidcConfig(db, cacheKey);
   return config.providers;
@@ -80,7 +80,7 @@ export const oauthOidcServerPlugin = defineServerPlugin({
   defaultEnabled: true,
   inject: { required: ["auth"], optional: ["router"] },
   apply(ctx) {
-    const auth = ctx.require("auth") as AuthServiceWithResolver;
+    const auth: AuthServiceWithResolver = ctx.require("auth");
     const resolver = createOAuthOidcResolver();
     if (typeof auth.registerOAuthProviderResolver === "function") {
       ctx.onDispose(auth.registerOAuthProviderResolver(resolver));

@@ -140,6 +140,10 @@ export function isSafeClaimPath(path: string): boolean {
   return true;
 }
 
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 export function isReservedProviderId(id: string): boolean {
   return RESERVED_PROVIDER_IDS.has(id.trim().toLowerCase());
 }

@@ -38,25 +38,15 @@ const callbackUrl = computed(() => buildCallbackUrl(props.provider.id));
           :size="16"
           class="oidc-provider-icon"
         />
-        <span class="rin-text" data-size="sm" data-weight="semibold">
+        <span class="rin-text oidc-provider-title" data-size="sm" data-weight="semibold">
           {{ props.provider.name }}
         </span>
         <RinCode :code="props.provider.id" variant="chip" />
-        <RinBadge :tone="props.provider.enabled ? 'success' : 'muted'">
-          {{
-            props.provider.enabled
-              ? t("oauthOidc.badgeEnabled")
-              : t("oauthOidc.badgeDisabled")
-          }}
+        <RinBadge v-if="!props.provider.enabled" tone="muted">
+          {{ t("oauthOidc.badgeDisabled") }}
         </RinBadge>
         <RinBadge v-if="needsSecret" tone="warning">
           {{ t("oauthOidc.badgeNeedsSecret") }}
-        </RinBadge>
-        <RinBadge v-else-if="props.provider.hasClientSecret" tone="muted">
-          {{ t("oauthOidc.badgeSecretSet") }}
-        </RinBadge>
-        <RinBadge v-if="props.provider.usePkce" tone="muted">
-          {{ t("oauthOidc.badgePkce") }}
         </RinBadge>
         <RinBadge v-if="props.provider.allowSignUp" tone="accent">
           {{ t("oauthOidc.badgeSignUp") }}
@@ -132,10 +122,12 @@ const callbackUrl = computed(() => buildCallbackUrl(props.provider.id));
   border: 1px solid var(--rin-border);
   border-radius: var(--rin-radius-md);
   background: var(--rin-surface);
-  transition: opacity var(--rin-motion-fast);
+  transition: border-color var(--rin-motion-fast), color var(--rin-motion-fast);
 
   &[data-disabled="true"] {
-    opacity: 0.78;
+    .oidc-provider-title {
+      color: var(--rin-text-muted);
+    }
   }
 }
 

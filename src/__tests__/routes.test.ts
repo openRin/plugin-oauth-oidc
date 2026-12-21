@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import type { UserDTO } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
 import { handleAppError } from "@openrin/server/errors";
@@ -10,16 +11,17 @@ function createTestApp(role: "admin" | "member" | null, fetchImpl?: typeof fetch
   app.onError(handleAppError);
   app.use("*", async (c, next) => {
     if (role) {
-      c.set("user", {
+      const user: UserDTO = {
         id: 1,
         username: role,
         displayName: role,
         role,
         email: `${role}@example.com`,
         avatarUrl: null,
+        status: "active",
         createdAt: "2026-01-01T00:00:00.000Z",
-        updatedAt: "2026-01-01T00:00:00.000Z",
-      } as never);
+      };
+      c.set("user", user);
     }
     await next();
   });

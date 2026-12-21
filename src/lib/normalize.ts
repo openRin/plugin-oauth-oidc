@@ -1,6 +1,7 @@
 import { getOAuthPreset, isGenericOAuthPresetId, PROVIDER_ROLE_OPTIONS } from "./presets.ts";
 import {
   type AdminGenericOAuthProvider,
+  isRecord,
   isReservedProviderId,
   isSafeClaimPath,
   MAX_PROVIDERS,
@@ -19,22 +20,25 @@ export const DEFAULT_OAUTH_OIDC_CONFIG: StoredGenericOAuthConfig = {
 
 const VALID_ROLES = new Set<string>(PROVIDER_ROLE_OPTIONS);
 
+function isProviderDefaultRole(value: unknown): value is ProviderDefaultRole {
+  return typeof value === "string" && VALID_ROLES.has(value);
+}
+
 function trimField(value: unknown, maxLength = 512): string {
   if (typeof value !== "string") return "";
   return value.trim().slice(0, maxLength);
 }
 
 function normalizeClaimMapping(raw: unknown): OAuthClaimMapping {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     return {};
   }
-  const obj = raw as Record<string, unknown>;
   const out: OAuthClaimMapping = {};
-  const idField = trimField(obj.idField, 128);
-  const usernameField = trimField(obj.usernameField, 128);
-  const displayNameField = trimField(obj.displayNameField, 128);
-  const emailField = trimField(obj.emailField, 128);
-  const avatarField = trimField(obj.avatarField, 128);
+  const idField = trimField(raw.idField, 128);
+  const usernameField = trimField(raw.usernameField, 128);
+  const displayNameField = trimField(raw.displayNameField, 128);
+  const emailField = trimField(raw.emailField, 128);
+  const avatarField = trimField(raw.avatarField, 128);
   if (idField && isSafeClaimPath(idField)) out.idField = idField;
   if (usernameField && isSafeClaimPath(usernameField)) out.usernameField = usernameField;
   if (displayNameField && isSafeClaimPath(displayNameField))
@@ -49,7 +53,7 @@ function normalizeTokenAuthMethod(raw: unknown, fallback: TokenAuthMethod): Toke
 }
 
 function normalizeRole(raw: unknown): ProviderDefaultRole {
-  return typeof raw === "string" && VALID_ROLES.has(raw) ? (raw as ProviderDefaultRole) : "member";
+  return isProviderDefaultRole(raw) ? raw : "member";
 }
 
 function normalizeOrder(raw: unknown, index: number): number {
@@ -64,45 +68,44 @@ export function normalizeStoredProvider(
   raw: unknown,
   index: number,
 ): StoredGenericOAuthProvider | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     return null;
   }
-  const obj = raw as Record<string, unknown>;
-  const id = trimField(obj.id, 64).toLowerCase();
+  const id = trimField(raw.id, 64).toLowerCase();
   if (!PROVIDER_ID_PATTERN.test(id) || isReservedProviderId(id)) {
     return null;
   }
 
-  const presetId = isGenericOAuthPresetId(obj.preset) ? obj.preset : "custom";
+  const presetId = isGenericOAuthPresetId(raw.preset) ? raw.preset : "custom";
   const preset = getOAuthPreset(presetId);
 
   return {
     id,
-    name: trimField(obj.name, 80) || preset.name,
+    name: trimField(raw.name, 80) || preset.name,
     preset: presetId,
-    enabled: Boolean(obj.enabled),
-    clientId: trimField(obj.clientId, 256),
-    clientSecret: trimField(obj.clientSecret, 512),
-    issuerUrl: trimField(obj.issuerUrl, 512),
-    authorizationUrl: trimField(obj.authorizationUrl, 512),
-    tokenUrl: trimField(obj.tokenUrl, 512),
-    userinfoUrl: trimField(obj.userinfoUrl, 512),
-    scopes: trimField(obj.scopes, 512) || preset.scopes,
-    usePkce: obj.usePkce === undefined ? preset.usePkce : Boolean(obj.usePkce),
-    tokenAuthMethod: normalizeTokenAuthMethod(obj.tokenAuthMethod, preset.tokenAuthMethod),
-    claimMapping: normalizeClaimMapping(obj.claimMapping),
-    allowSignUp: Boolean(obj.allowSignUp),
-    defaultRole: normalizeRole(obj.defaultRole),
-    icon: trimField(obj.icon, 40).toLowerCase() || preset.icon,
-    order: normalizeOrder(obj.order, index),
+    enabled: Boolean(raw.enabled),
+    clientId: trimField(raw.clientId, 256),
+    clientSecret: trimField(raw.clientSecret, 512),
+    issuerUrl: trimField(raw.issuerUrl, 512),
+    authorizationUrl: trimField(raw.authorizationUrl, 512),
+    tokenUrl: trimField(raw.tokenUrl, 512),
+    userinfoUrl: trimField(raw.userinfoUrl, 512),
+    scopes: trimField(raw.scopes, 512) || preset.scopes,
+    usePkce: raw.usePkce === undefined ? preset.usePkce : Boolean(raw.usePkce),
+    tokenAuthMethod: normalizeTokenAuthMethod(raw.tokenAuthMethod, preset.tokenAuthMethod),
+    claimMapping: normalizeClaimMapping(raw.claimMapping),
+    allowSignUp: Boolean(raw.allowSignUp),
+    defaultRole: normalizeRole(raw.defaultRole),
+    icon: trimField(raw.icon, 40).toLowerCase() || preset.icon,
+    order: normalizeOrder(raw.order, index),
   };
 }
 
 export function normalizeStoredConfig(raw: unknown): StoredGenericOAuthConfig {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     return { providers: [] };
   }
-  const list = (raw as { providers?: unknown }).providers;
+  const list = raw.providers;
   if (!Array.isArray(list)) {
     return { providers: [] };
   }
@@ -148,11 +151,10 @@ export function normalizeAndMergeProvidersInput(
   const next: StoredGenericOAuthProvider[] = [];
 
   for (let i = 0; i < rawProviders.length; i++) {
-    const item = rawProviders[i];
-    if (!item || typeof item !== "object" || Array.isArray(item)) {
+    const obj = rawProviders[i];
+    if (!isRecord(obj)) {
       throw new Error(`Invalid OAuth provider entry at index ${i}`);
     }
-    const obj = item as Record<string, unknown>;
     const id = trimField(obj.id, 64).toLowerCase();
     if (!PROVIDER_ID_PATTERN.test(id)) {
       throw new Error(`Invalid provider ID "${id}": must match /^[a-z0-9][a-z0-9-]{1,31}$/`);

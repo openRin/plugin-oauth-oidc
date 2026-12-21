@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import {
   decodeJwtPayload,
   getClaimByPath,
+  ID_TOKEN_CLOCK_SKEW_SECONDS,
   isSafeClaimPath,
   mapClaimsToProfile,
   mergeClaimsObjects,
+  validateIdTokenClaims,
 } from "../provider/claims.ts";
 
 describe("claims mapping, JWT decoding & prototype-pollution defense", () => {
@@ -43,6 +45,130 @@ describe("claims mapping, JWT decoding & prototype-pollution defense", () => {
       "tok",
     );
     expect(credAvatar.avatarUrl).toBeNull();
+
+    const httpAvatar = mapClaimsToProfile(
+      { sub: "u-http", picture: "http://cdn.example.com/a.png" },
+      { preset: "oidc" },
+      "tok",
+    );
+    expect(httpAvatar.avatarUrl).toBeNull();
+
+    const httpsAvatar = mapClaimsToProfile(
+      { sub: "u-https", picture: "https://cdn.example.com/a.png" },
+      { preset: "oidc" },
+      "tok",
+    );
+    expect(httpsAvatar.avatarUrl).toBe("https://cdn.example.com/a.png");
+
+    const relativeAvatar = mapClaimsToProfile(
+      { sub: "u-rel", picture: "/avatars/a.png" },
+      { preset: "oidc" },
+      "tok",
+    );
+    expect(relativeAvatar.avatarUrl).toBeNull();
+  });
+
+  test("validates id_token exp (with skew), iss, and aud claims", () => {
+    const now = 1_700_000_000;
+
+    // Valid with string aud & trailing slash normalized iss
+    expect(() =>
+      validateIdTokenClaims(
+        { exp: now + 300, iss: "https://idp.example.com/", aud: "client-1" },
+        {
+          expectedIssuer: "https://idp.example.com",
+          expectedAudience: "client-1",
+          nowSeconds: now,
+        },
+      ),
+    ).not.toThrow();
+
+    // Valid with array aud & within clock skew grace
+    expect(() =>
+      validateIdTokenClaims(
+        {
+          exp: now - (ID_TOKEN_CLOCK_SKEW_SECONDS - 1),
+          iss: "https://IDP.EXAMPLE.COM/o",
+          aud: ["other-app", "client-1"],
+        },
+        {
+          expectedIssuer: "https://idp.example.com/o/",
+          expectedAudience: "client-1",
+          nowSeconds: now,
+        },
+      ),
+    ).not.toThrow();
+
+    // Expired beyond clock skew
+    expect(() =>
+      validateIdTokenClaims(
+        { exp: now - ID_TOKEN_CLOCK_SKEW_SECONDS, iss: "https://idp.example.com", aud: "client-1" },
+        {
+          expectedIssuer: "https://idp.example.com",
+          expectedAudience: "client-1",
+          nowSeconds: now,
+        },
+      ),
+    ).toThrow(/expired/i);
+
+    // Missing or invalid exp
+    expect(() =>
+      validateIdTokenClaims(
+        { iss: "https://idp.example.com", aud: "client-1" },
+        {
+          expectedIssuer: "https://idp.example.com",
+          expectedAudience: "client-1",
+          nowSeconds: now,
+        },
+      ),
+    ).toThrow(/exp/i);
+
+    // Wrong issuer
+    expect(() =>
+      validateIdTokenClaims(
+        { exp: now + 300, iss: "https://evil.example.com", aud: "client-1" },
+        {
+          expectedIssuer: "https://idp.example.com",
+          expectedAudience: "client-1",
+          nowSeconds: now,
+        },
+      ),
+    ).toThrow(/issuer mismatch/i);
+
+    // Wrong audience (string & array)
+    expect(() =>
+      validateIdTokenClaims(
+        { exp: now + 300, iss: "https://idp.example.com", aud: "wrong-client" },
+        {
+          expectedIssuer: "https://idp.example.com",
+          expectedAudience: "client-1",
+          nowSeconds: now,
+        },
+      ),
+    ).toThrow(/audience mismatch/i);
+
+    expect(() =>
+      validateIdTokenClaims(
+        { exp: now + 300, iss: "https://idp.example.com", aud: ["other-a", "other-b"] },
+        {
+          expectedIssuer: "https://idp.example.com",
+          expectedAudience: "client-1",
+          nowSeconds: now,
+        },
+      ),
+    ).toThrow(/audience mismatch/i);
+
+    // Missing audience
+    expect(() =>
+      validateIdTokenClaims(
+        { exp: now + 300, iss: "https://idp.example.com" },
+        {
+          expectedIssuer: "https://idp.example.com",
+          expectedAudience: "client-1",
+          nowSeconds: now,
+        },
+      ),
+    ).toThrow(/audience mismatch/i);
   });
 
   test("blocks prototype-pollution claim paths including own JSON keys", () => {
