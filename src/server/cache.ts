@@ -1,4 +1,5 @@
-import { readSetting } from "@openrin/core";
+import { SETTING_KEYS } from "@openrin/core";
+import { migrateLegacyGitHubConfig } from "../lib/legacy-github.ts";
 import { DEFAULT_OAUTH_OIDC_CONFIG, normalizeStoredConfig } from "../lib/normalize.ts";
 import { OAUTH_OIDC_SETTING_KEY, type StoredGenericOAuthConfig } from "../lib/types.ts";
 
@@ -23,6 +24,39 @@ export function invalidateOAuthOidcConfigCache(db?: unknown): void {
   }
 }
 
+function parseStoredFromMap(byKey: ReadonlyMap<string, string>): StoredGenericOAuthConfig {
+  const primaryJson = byKey.get(OAUTH_OIDC_SETTING_KEY);
+  if (primaryJson !== undefined) {
+    try {
+      return normalizeStoredConfig(JSON.parse(primaryJson));
+    } catch {
+      return DEFAULT_OAUTH_OIDC_CONFIG;
+    }
+  }
+
+  const legacyJson = byKey.get(SETTING_KEYS.OAUTH_GITHUB);
+  if (legacyJson !== undefined) {
+    try {
+      return migrateLegacyGitHubConfig(JSON.parse(legacyJson)) ?? DEFAULT_OAUTH_OIDC_CONFIG;
+    } catch {
+      return DEFAULT_OAUTH_OIDC_CONFIG;
+    }
+  }
+
+  return DEFAULT_OAUTH_OIDC_CONFIG;
+}
+
+export async function loadOAuthOidcConfigWithLegacyFallback(
+  db: D1Database,
+): Promise<StoredGenericOAuthConfig> {
+  const res = await db
+    .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?)")
+    .bind(OAUTH_OIDC_SETTING_KEY, SETTING_KEYS.OAUTH_GITHUB)
+    .all<{ key: string; value_json: string }>();
+  const byKey = new Map((res.results ?? []).map((r) => [r.key, r.value_json]));
+  return parseStoredFromMap(byKey);
+}
+
 export async function readCachedOAuthOidcConfig(
   db: D1Database,
   cacheKey?: unknown,
@@ -44,12 +78,7 @@ export async function readCachedOAuthOidcConfig(
   let load: Promise<StoredGenericOAuthConfig> | undefined;
   load = (async () => {
     try {
-      const raw = await readSetting<StoredGenericOAuthConfig>(
-        db,
-        OAUTH_OIDC_SETTING_KEY,
-        DEFAULT_OAUTH_OIDC_CONFIG,
-      );
-      const value = normalizeStoredConfig(raw);
+      const value = await loadOAuthOidcConfigWithLegacyFallback(db);
       if (key && inFlight.get(key) === load) {
         configCache.set(key, {
           value,

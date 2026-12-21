@@ -38,11 +38,11 @@ const callbackUrl = computed(() => buildCallbackUrl(props.provider.id));
           :size="16"
           class="oidc-provider-icon"
         />
-        <span class="rin-text oidc-provider-title" data-size="sm" data-weight="semibold">
+        <span class="rin-text" data-size="sm" data-weight="semibold">
           {{ props.provider.name }}
         </span>
         <RinCode :code="props.provider.id" variant="chip" />
-        <RinBadge v-if="!props.provider.enabled" tone="muted">
+        <RinBadge v-if="!props.provider.enabled" variant="dot" tone="muted">
           {{ t("oauthOidc.badgeDisabled") }}
         </RinBadge>
         <RinBadge v-if="needsSecret" tone="warning">
@@ -122,12 +122,10 @@ const callbackUrl = computed(() => buildCallbackUrl(props.provider.id));
   border: 1px solid var(--rin-border);
   border-radius: var(--rin-radius-md);
   background: var(--rin-surface);
-  transition: border-color var(--rin-motion-fast), color var(--rin-motion-fast);
+  transition: opacity var(--rin-motion-fast);
 
   &[data-disabled="true"] {
-    .oidc-provider-title {
-      color: var(--rin-text-muted);
-    }
+    opacity: 0.78;
   }
 }
 

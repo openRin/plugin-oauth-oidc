@@ -1,6 +1,6 @@
 import { isRecord } from "../lib/types.ts";
 import { assertSafeHttpsUrl, isSafeHttpsUrl } from "../lib/url-safety.ts";
-import { normalizeIssuerForComparison } from "./claims.ts";
+import { isEntraMultiTenantIssuer, normalizeIssuerForComparison } from "./claims.ts";
 import { cancelResponseBody, fetchWithSafeRedirects, readBoundedJson } from "./http.ts";
 
 export { assertSafeHttpsUrl, isSafeHttpsUrl };
@@ -56,7 +56,13 @@ function validateDiscoveredIssuer(rawIssuer: unknown, requestedIssuer: string): 
   const safeDiscovered = assertSafeHttpsUrl(rawIssuer, "Discovered issuer").replace(/\/+$/, "");
   const normalizedExpected = normalizeIssuerForComparison(requestedIssuer);
   const normalizedActual = normalizeIssuerForComparison(safeDiscovered);
-  if (!normalizedExpected || !normalizedActual || normalizedActual !== normalizedExpected) {
+  const matchesEntraTemplate =
+    isEntraMultiTenantIssuer(requestedIssuer) && isEntraMultiTenantIssuer(safeDiscovered);
+  if (
+    !normalizedExpected ||
+    !normalizedActual ||
+    (normalizedActual !== normalizedExpected && !matchesEntraTemplate)
+  ) {
     throw new Error(
       `OIDC discovery issuer mismatch: expected "${requestedIssuer}", received "${rawIssuer.trim()}"`,
     );

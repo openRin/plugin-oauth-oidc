@@ -1,13 +1,15 @@
 export const oauthOidcAdmin = {
   oauthOidc: {
     sectionTitle: "汎用 OAuth2 / OIDC ログイン",
-    sectionDesc: "GitHub OAuth に加えて、任意の OAuth2 / OpenID Connect プロバイダーを設定します。",
+    sectionDesc:
+      "GitHub、Google、Microsoft、Discord、GitLab、OIDC およびカスタム OAuth2 ログインプロバイダーを統合管理します。",
     statusActive: "{count} 件有効",
     statusInactive: "有効なし",
     addProvider: "プロバイダーを追加",
     emptyTitle: "OAuth2 / OIDC プロバイダーが未設定です",
     emptyDesc:
       "下のプリセットを選択するかカスタムプロバイダーを追加して、SSO ログインとアカウント連携を有効にします。",
+    presetGithub: "GitHub",
     presetGoogle: "Google",
     presetMicrosoft: "Microsoft",
     presetDiscord: "Discord",
@@ -18,7 +20,6 @@ export const oauthOidcAdmin = {
     badgeDisabled: "無効",
     badgeSecretSet: "シークレット設定済",
     badgeNeedsSecret: "シークレット必須",
-    badgePkce: "PKCE",
     badgeSignUp: "新規登録可",
     callbackLabel: "コールバック URL",
     callbackHint: "このリダイレクト URI を ID プロバイダーの管理画面に登録してください。",
@@ -39,7 +40,7 @@ export const oauthOidcAdmin = {
     namePlaceholder: "例: Google Workspace",
     idLabel: "プロバイダー ID（スラッグ）",
     idPlaceholder: "例: google, authentik, company-sso",
-    idHint: '小文字英数字とハイフン（2〜32 文字、先頭は英数字）。"github" は予約済みです。',
+    idHint: "小文字英数字とハイフン（2〜32 文字、先頭は英数字）。",
     clientIdLabel: "Client ID",
     clientIdPlaceholder: "OAuth2 クライアント ID",
     clientSecretLabel: "Client Secret",
@@ -61,7 +62,7 @@ export const oauthOidcAdmin = {
     usePkceLabel: "PKCE（S256）を有効にする",
     allowSignUpLabel: "新規ユーザー登録を許可する",
     defaultRoleLabel: "新規ユーザーのデフォルトロール",
-    roleMember: "メンバー（Member）",
+    roleMember: "一般ユーザー",
     roleAuthor: "著者（Author）",
     roleEditor: "編集者（Editor）",
     roleAdmin: "管理者（Admin）",

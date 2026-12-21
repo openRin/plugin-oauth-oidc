@@ -23,6 +23,28 @@ export interface OAuthPresetDefinition {
 }
 
 export const OAUTH_PRESETS: Readonly<Record<GenericOAuthPresetId, OAuthPresetDefinition>> = {
+  github: {
+    id: "github",
+    name: "GitHub",
+    kind: "oauth",
+    defaultSlug: "github",
+    icon: "github",
+    issuerUrl: "",
+    authorizationUrl: "https://github.com/login/oauth/authorize",
+    tokenUrl: "https://github.com/login/oauth/access_token",
+    userinfoUrl: "https://api.github.com/user",
+    scopes: "read:user user:email",
+    usePkce: false,
+    tokenAuthMethod: "client_secret_post",
+    claimMapping: {
+      idField: "id",
+      usernameField: "login",
+      displayNameField: "name",
+      emailField: "email",
+      avatarField: "avatar_url",
+    },
+    requiresDiscovery: false,
+  },
   google: {
     id: "google",
     name: "Google",
@@ -128,6 +150,7 @@ export const OAUTH_PRESETS: Readonly<Record<GenericOAuthPresetId, OAuthPresetDef
 };
 
 export const OAUTH_PRESET_LIST: readonly OAuthPresetDefinition[] = [
+  OAUTH_PRESETS.github,
   OAUTH_PRESETS.google,
   OAUTH_PRESETS.microsoft,
   OAUTH_PRESETS.discord,
@@ -137,6 +160,7 @@ export const OAUTH_PRESET_LIST: readonly OAuthPresetDefinition[] = [
 ];
 
 export const PROVIDER_ICON_OPTIONS = [
+  "github",
   "google",
   "microsoft",
   "discord",

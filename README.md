@@ -1,7 +1,5 @@
 # @openrin/plugin-oauth-oidc
 
-> **Built into OpenRin SDK (`1.0.2+`)**: `@openrin/plugin-oauth-oidc` is bundled directly into OpenRin SDK. You no longer need to install it separately via `RIN_PLUGINS` (existing `RIN_PLUGINS` entries are deduplicated automatically).
-
 Official standalone generic OAuth2 & OpenID Connect (OIDC) multi-provider login plugin for OpenRin.
 
 ## Features
