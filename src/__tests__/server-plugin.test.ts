@@ -37,6 +37,21 @@ function createMemoryD1(initialSettings: Record<string, string> = {}) {
               }
               return null;
             },
+            async all<T>() {
+              if (sql.includes("FROM site_settings")) {
+                reads++;
+                const results: Array<{ key: string; value_json: string }> = [];
+                for (const rawKey of args) {
+                  const key = String(rawKey ?? "");
+                  const value = store.get(key);
+                  if (value !== undefined) {
+                    results.push({ key, value_json: value });
+                  }
+                }
+                return { results: results as T[] };
+              }
+              return { results: [] as T[] };
+            },
           };
         },
       };
@@ -235,7 +250,7 @@ describe("oauthOidcServerPlugin & settings section", () => {
     await expect(
       oauthOidcSettingsSection.write({
         input: {
-          providers: [{ ...readResult.providers[0]!, id: "github" }],
+          providers: [{ ...readResult.providers[0]!, id: "login" }],
         },
         env: { DB: db },
         reqUrl: "https://blog.example.com/api/v1/admin/settings",
@@ -436,6 +451,19 @@ describe("oauthOidcServerPlugin & settings section", () => {
                 }
                 return null;
               },
+              async all<T>() {
+                if (sql.includes("FROM site_settings")) {
+                  reads++;
+                  const payload = currentPayload;
+                  const fail = shouldFail;
+                  await currentGate;
+                  if (fail) {
+                    throw new Error("D1 read failed");
+                  }
+                  return { results: [{ key: "oauth.oidc.providers", value_json: payload }] as T[] };
+                }
+                return { results: [] as T[] };
+              },
             };
           },
         };
@@ -480,7 +508,7 @@ describe("oauthOidcServerPlugin & settings section", () => {
       Date.now = originalNow;
     }
 
-    // D1 error path (readSetting catches & returns default) still cleans up inFlight cleanly
+    // D1 error path rejects both coalesced callers and cleans up inFlight cleanly
     invalidateOAuthOidcConfigCache(db);
     resetGate();
     shouldFail = true;
@@ -488,9 +516,7 @@ describe("oauthOidcServerPlugin & settings section", () => {
     const f2 = readCachedOAuthOidcConfig(db);
     expect(reads).toBe(3);
     releaseRead();
-    const [fr1, fr2] = await Promise.all([f1, f2]);
-    expect(fr1.providers).toEqual([]);
-    expect(fr2).toBe(fr1);
+    await expect(Promise.all([f1, f2])).rejects.toThrow("D1 read failed");
 
     // After invalidation, inFlight is gone and next call executes a fresh D1 read
     shouldFail = false;

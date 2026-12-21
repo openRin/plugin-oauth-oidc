@@ -14,6 +14,37 @@ const MAX_JWT_PAYLOAD_CHARS = 65_536;
 const MAX_AVATAR_URL_CHARS = 2_048;
 export const ID_TOKEN_CLOCK_SKEW_SECONDS = 60;
 
+const ENTRA_MULTI_TENANT_ISSUER_RE =
+  /^https:\/\/login\.microsoftonline\.com\/(?:common|organizations|consumers|\{tenantid\}|%7btenantid%7d)\/v2\.0$/i;
+const ENTRA_TENANT_ISSUER_RE = /^https:\/\/login\.microsoftonline\.com\/([0-9a-zA-Z-]+)\/v2\.0$/i;
+
+export function isEntraMultiTenantIssuer(rawIssuer: string): boolean {
+  return ENTRA_MULTI_TENANT_ISSUER_RE.test(rawIssuer.trim().replace(/\/+$/, ""));
+}
+
+function issuerMatches(
+  actualIssuer: string,
+  expectedIssuer: string,
+  claims: Record<string, unknown>,
+): boolean {
+  const normalizedExpected = normalizeIssuerForComparison(expectedIssuer);
+  const normalizedActual = normalizeIssuerForComparison(actualIssuer);
+  if (!normalizedExpected || !normalizedActual) return false;
+  if (normalizedActual === normalizedExpected) return true;
+  if (ENTRA_MULTI_TENANT_ISSUER_RE.test(normalizedExpected)) {
+    const match = ENTRA_TENANT_ISSUER_RE.exec(normalizedActual);
+    if (!match) return false;
+    const tenantId = match[1]!;
+    if (claims.tid !== undefined) {
+      return (
+        typeof claims.tid === "string" && claims.tid.trim().toLowerCase() === tenantId.toLowerCase()
+      );
+    }
+    return true;
+  }
+  return false;
+}
+
 export interface IdTokenValidationOptions {
   readonly expectedIssuer?: string;
   readonly expectedAudience?: string;
@@ -53,10 +84,8 @@ export function validateIdTokenClaims(
 
   const expectedIssuer = options.expectedIssuer?.trim();
   if (expectedIssuer) {
-    const normalizedExpected = normalizeIssuerForComparison(expectedIssuer);
-    const normalizedActual =
-      typeof claims.iss === "string" ? normalizeIssuerForComparison(claims.iss) : null;
-    if (!normalizedExpected || !normalizedActual || normalizedActual !== normalizedExpected) {
+    const actualIssuer = typeof claims.iss === "string" ? claims.iss.trim() : "";
+    if (!issuerMatches(actualIssuer, expectedIssuer, claims)) {
       throw new Error(`OAuth id_token${label} issuer mismatch`);
     }
   }

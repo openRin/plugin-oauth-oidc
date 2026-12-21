@@ -1,4 +1,5 @@
 import {
+  Github,
   Gitlab,
   Globe,
   KeyRound,
@@ -47,6 +48,7 @@ export interface ProviderDraft {
 }
 
 const ICON_COMPONENTS: Record<string, Component> = {
+  github: Github,
   google: Globe,
   microsoft: LayoutGrid,
   discord: MessageCircle,
@@ -61,6 +63,7 @@ const ICON_COMPONENTS: Record<string, Component> = {
 };
 
 export const PRESET_LABEL_KEYS: Record<GenericOAuthPresetId, OAuthOidcTranslationKey> = {
+  github: "oauthOidc.presetGithub",
   google: "oauthOidc.presetGoogle",
   microsoft: "oauthOidc.presetMicrosoft",
   discord: "oauthOidc.presetDiscord",

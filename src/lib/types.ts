@@ -12,15 +12,21 @@ export const MAX_PROVIDERS = 32;
 export const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,31}$/;
 
 export const RESERVED_PROVIDER_IDS = new Set([
-  "github",
   "password",
   "providers",
+  "methods",
+  "login",
+  "logout",
+  "callback",
+  "setup",
+  "register",
+  "session",
   "local",
   "passkey",
 ]);
 
 export type GenericOAuthPresetId =
-  "google" | "microsoft" | "discord" | "gitlab" | "oidc" | "custom";
+  "github" | "google" | "microsoft" | "discord" | "gitlab" | "oidc" | "custom";
 
 export type TokenAuthMethod = "client_secret_post" | "client_secret_basic";
 

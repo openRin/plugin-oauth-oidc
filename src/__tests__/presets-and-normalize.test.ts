@@ -42,8 +42,9 @@ function makeProvider(
 }
 
 describe("presets & provider ID validation", () => {
-  test("defines all 6 official presets with expected defaults", () => {
+  test("defines all 7 official presets with expected defaults", () => {
     expect(OAUTH_PRESET_LIST.map((p) => p.id)).toEqual([
+      "github",
       "google",
       "microsoft",
       "discord",
@@ -57,14 +58,16 @@ describe("presets & provider ID validation", () => {
     expect(getOAuthPreset("unknown").id).toBe("custom");
   });
 
-  test("enforces slug format and rejects reserved IDs including github", () => {
+  test("enforces slug format and rejects reserved IDs", () => {
+    expect(isValidProviderId("github")).toBe(true);
     expect(isValidProviderId("google")).toBe(true);
     expect(isValidProviderId("company-sso-2")).toBe(true);
     expect(isValidProviderId("a1")).toBe(true);
 
-    expect(isReservedProviderId("github")).toBe(true);
-    expect(isValidProviderId("github")).toBe(false);
-    expect(isValidProviderId("GitHub")).toBe(false);
+    expect(isReservedProviderId("login")).toBe(true);
+    expect(isReservedProviderId("methods")).toBe(true);
+    expect(isValidProviderId("login")).toBe(false);
+    expect(isValidProviderId("callback")).toBe(false);
     expect(isValidProviderId("password")).toBe(false);
     expect(isValidProviderId("providers")).toBe(false);
     expect(isValidProviderId("a")).toBe(false);
@@ -178,8 +181,8 @@ describe("normalizeAndMergeProvidersInput & secret handling", () => {
     expect(merged[2]!.clientSecret).toBe("");
   });
 
-  test("rejects reserved github ID, duplicate IDs, and missing endpoints on enabled providers", () => {
-    expect(() => normalizeAndMergeProvidersInput([makeProvider({ id: "github" })], [])).toThrow(
+  test("rejects reserved IDs, duplicate IDs, and missing endpoints on enabled providers", () => {
+    expect(() => normalizeAndMergeProvidersInput([makeProvider({ id: "login" })], [])).toThrow(
       /reserved/i,
     );
 
@@ -210,7 +213,7 @@ describe("normalizeAndMergeProvidersInput & secret handling", () => {
   test("normalizes stored config safely and evaluates readiness", () => {
     const normalized = normalizeStoredConfig({
       providers: [
-        makeProvider({ id: "github" }),
+        makeProvider({ id: "login" }),
         makeProvider({ id: "google", clientSecret: "sec" }),
       ],
     });
