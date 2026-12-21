@@ -1,13 +1,19 @@
 import type { OAuthProfile } from "@openrin/plugin-kernel/server";
 import { getOAuthPreset } from "../lib/presets.ts";
-import type {
-  DynamicOAuthProvider,
-  OAuthPkceChallenge,
-  OAuthTokenExchangeOptions,
-  StoredGenericOAuthProvider,
+import {
+  type DynamicOAuthProvider,
+  isRecord,
+  type OAuthPkceChallenge,
+  type OAuthTokenExchangeOptions,
+  type StoredGenericOAuthProvider,
 } from "../lib/types.ts";
 import { assertSafeHttpsUrl } from "../lib/url-safety.ts";
-import { decodeJwtPayload, mapClaimsToProfile, mergeClaimsObjects } from "./claims.ts";
+import {
+  decodeJwtPayload,
+  mapClaimsToProfile,
+  mergeClaimsObjects,
+  validateIdTokenClaims,
+} from "./claims.ts";
 import { discoverOidcEndpoints } from "./discovery.ts";
 import { cancelResponseBody, DEFAULT_MAX_JSON_BYTES, readBoundedJson } from "./http.ts";
 
@@ -15,6 +21,7 @@ interface ResolvedEndpoints {
   readonly authorizationUrl: string;
   readonly tokenUrl: string;
   readonly userinfoUrl: string;
+  readonly issuer?: string;
 }
 
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -35,10 +42,7 @@ function asNonEmptyString(value: unknown): string {
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  return value as Record<string, unknown>;
+  return isRecord(value) ? value : null;
 }
 
 export class GenericOAuthProvider implements DynamicOAuthProvider {
@@ -48,6 +52,7 @@ export class GenericOAuthProvider implements DynamicOAuthProvider {
   constructor(
     private readonly config: StoredGenericOAuthProvider,
     private readonly fetchImpl?: typeof fetch,
+    private readonly now: () => number = Date.now,
   ) {
     this.id = config.id;
     this.usePkce = Boolean(config.usePkce);
@@ -62,14 +67,17 @@ export class GenericOAuthProvider implements DynamicOAuthProvider {
     let authorizationUrl = this.config.authorizationUrl.trim();
     let tokenUrl = this.config.tokenUrl.trim();
     let userinfoUrl = this.config.userinfoUrl.trim();
+    let issuer = this.config.issuerUrl.trim() || undefined;
 
-    if ((!authorizationUrl || !tokenUrl) && this.config.issuerUrl.trim()) {
-      const discovered = await discoverOidcEndpoints(this.config.issuerUrl, {
+    if ((!authorizationUrl || !tokenUrl) && issuer) {
+      const discovered = await discoverOidcEndpoints(issuer, {
         fetchImpl: this.fetchImpl,
+        now: this.now,
       });
       authorizationUrl = authorizationUrl || discovered.authorizationEndpoint;
       tokenUrl = tokenUrl || discovered.tokenEndpoint;
       userinfoUrl = userinfoUrl || discovered.userinfoEndpoint || "";
+      issuer = discovered.issuer ?? issuer;
     }
 
     if (!authorizationUrl || !tokenUrl) {
@@ -80,6 +88,7 @@ export class GenericOAuthProvider implements DynamicOAuthProvider {
       authorizationUrl: assertSafeHttpsUrl(authorizationUrl, "Authorization URL"),
       tokenUrl: assertSafeHttpsUrl(tokenUrl, "Token URL"),
       userinfoUrl: userinfoUrl ? assertSafeHttpsUrl(userinfoUrl, "Userinfo URL") : "",
+      ...(issuer ? { issuer } : {}),
     };
   }
 
@@ -173,6 +182,15 @@ export class GenericOAuthProvider implements DynamicOAuthProvider {
     const accessToken = asNonEmptyString(tokenData.access_token);
     const idToken = asNonEmptyString(tokenData.id_token);
     const idTokenClaims = idToken ? decodeJwtPayload(idToken) : null;
+
+    if (idTokenClaims) {
+      validateIdTokenClaims(idTokenClaims, {
+        expectedIssuer: endpoints.issuer,
+        expectedAudience: this.config.clientId,
+        nowSeconds: Math.floor(this.now() / 1000),
+        providerLabel: this.id,
+      });
+    }
 
     if (!accessToken && !idTokenClaims) {
       throw new Error(

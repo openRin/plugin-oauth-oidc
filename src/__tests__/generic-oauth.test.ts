@@ -181,10 +181,14 @@ describe("GenericOAuthProvider", () => {
   });
 
   test("exchanges code with client_secret_basic and decodes ID token when userinfoUrl is omitted", async () => {
+    const nowSeconds = 1_700_000_000;
     let capturedBody = "";
     let capturedAuthHeader: string | null = null as string | null;
     const idToken = createFakeJwt({
       sub: "oidc-user-42",
+      iss: "https://idp.example.com",
+      aud: "client-id-1",
+      exp: nowSeconds + 300,
       preferred_username: "hanako",
       name: "山田花子",
       email: "hanako@example.jp",
@@ -205,10 +209,12 @@ describe("GenericOAuthProvider", () => {
 
     const provider = new GenericOAuthProvider(
       makeConfig({
+        issuerUrl: "https://idp.example.com",
         userinfoUrl: "",
         tokenAuthMethod: "client_secret_basic",
       }),
       mockFetch,
+      () => nowSeconds * 1000,
     );
 
     const profile = await provider.exchangeCodeForProfile(
@@ -229,6 +235,80 @@ describe("GenericOAuthProvider", () => {
       avatarUrl: "https://cdn.example.jp/hanako.jpg",
       accessToken: "tok-basic-1",
     });
+  });
+
+  test("rejects expired, wrong-issuer, and wrong-audience id_tokens during code exchange", async () => {
+    const nowSeconds = 1_700_000_000;
+    const makeIdTokenFetch = (payload: Record<string, unknown>) =>
+      (async (input: string | URL | Request) => {
+        const url = requestUrl(input);
+        if (url === "https://idp.example.com/token") {
+          return new Response(
+            JSON.stringify({
+              access_token: "tok-1",
+              id_token: createFakeJwt(payload),
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ sub: "user-1" }), { status: 200 });
+      }) as unknown as typeof fetch;
+
+    const baseConfig = makeConfig({
+      issuerUrl: "https://idp.example.com",
+      clientId: "client-id-1",
+    });
+
+    await expect(
+      new GenericOAuthProvider(
+        baseConfig,
+        makeIdTokenFetch({
+          sub: "u1",
+          iss: "https://idp.example.com",
+          aud: "client-id-1",
+          exp: nowSeconds - 120,
+        }),
+        () => nowSeconds * 1000,
+      ).exchangeCodeForProfile("c", "https://blog.example.com/cb"),
+    ).rejects.toThrow(/expired/i);
+
+    await expect(
+      new GenericOAuthProvider(
+        baseConfig,
+        makeIdTokenFetch({
+          sub: "u1",
+          iss: "https://evil.example.com",
+          aud: "client-id-1",
+          exp: nowSeconds + 300,
+        }),
+        () => nowSeconds * 1000,
+      ).exchangeCodeForProfile("c", "https://blog.example.com/cb"),
+    ).rejects.toThrow(/issuer mismatch/i);
+
+    await expect(
+      new GenericOAuthProvider(
+        baseConfig,
+        makeIdTokenFetch({
+          sub: "u1",
+          iss: "https://idp.example.com",
+          aud: "other-client",
+          exp: nowSeconds + 300,
+        }),
+        () => nowSeconds * 1000,
+      ).exchangeCodeForProfile("c", "https://blog.example.com/cb"),
+    ).rejects.toThrow(/audience mismatch/i);
+
+    const okArrayAud = await new GenericOAuthProvider(
+      baseConfig,
+      makeIdTokenFetch({
+        sub: "u1",
+        iss: "https://idp.example.com/",
+        aud: ["other-client", "client-id-1"],
+        exp: nowSeconds + 300,
+      }),
+      () => nowSeconds * 1000,
+    ).exchangeCodeForProfile("c", "https://blog.example.com/cb");
+    expect(okArrayAud.providerUserId).toBe("user-1");
   });
 
   test("enforces AbortSignal timeouts, response size caps, and public PKCE basic fallback", async () => {

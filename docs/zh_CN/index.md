@@ -8,9 +8,9 @@
 
 - **多提供商动态注册**：通过 `auth.registerOAuthProviderResolver` 动态挂载多个 OAuth2 / OIDC 提供商，与内置 GitHub OAuth 和平共存（系统保留 `github` 标识以避免冲突）。
 - **一键内置预设**：开箱即用支持 **Google**、**Microsoft**、**Discord**、**GitLab**、**OIDC 自动发现** 与 **自定义 OAuth2**。
-- **OIDC 自动发现与一键检测**：填写 `Issuer URL` 后点击 **自动发现并检测** 即可通过 HTTPS 拉取 `/.well-known/openid-configuration` 并自动填充端点（支持最多 3 跳安全 HTTPS 重定向、逐跳 SSRF 校验、128 KiB 响应上限与有界 TTL 缓存：最多 32 条、10 分钟有效期），并即时展示检测结果与错误信息。
+- **OIDC 自动发现与一键检测**：填写 `Issuer URL` 后点击 **自动发现并检测** 即可通过 HTTPS 拉取 `/.well-known/openid-configuration` 并自动填充端点（支持最多 3 跳安全 HTTPS 重定向、逐跳 SSRF 校验、OIDC Discovery 1.0 §4.3 `issuer` 一致性校验、128 KiB 响应上限、并发请求去重与有界 TTL 缓存：最多 32 条、10 分钟有效期），并即时展示检测结果与错误信息。
 - **PKCE S256 与灵活鉴权**：默认开启 PKCE（`S256`），支持 `client_secret_post` 与 `client_secret_basic` 两种 Token 端点鉴权方式。
-- **Userinfo 与 ID Token 双回退**：优先请求 `userinfo_endpoint`，在 OIDC 省略 `userinfoUrl` 时可自动解码经由 TLS Token 端点返回的 JWT `id_token` 载荷；支持点路径 Claim 映射与 Discord CDN 头像 URL 自动拼接。
+- **Userinfo 与 ID Token 双回退**：优先请求 `userinfo_endpoint`，在 OIDC 省略 `userinfoUrl` 时可自动解码并校验经由 TLS Token 端点返回的 JWT `id_token` 载荷（校验 `exp` 含 60s 时钟偏移、`iss` 与 `aud`）；支持点路径 Claim 映射、仅限 `https://` 头像地址与 Discord CDN 头像 URL 自动拼接。
 - **密钥零泄露**：配置存储在 `site_settings`（键 `oauth.oidc.providers`，`is_public = 0`），管理后台仅返回 `hasClientSecret` 标记，编辑其他字段时自动保留原有 `clientSecret`。
 
 ## 安装
@@ -88,5 +88,5 @@ https://<你的域名>/api/v1/auth/oauth/<provider-id>/callback
 
 - **保持开启 PKCE（S256）**：除明确不兼容 PKCE 的旧版 OAuth2 服务外，建议始终启用 PKCE（`S256`）以防止授权码拦截攻击。
 - **谨慎开启自动注册**：`允许新用户注册` 默认关闭，仅允许已绑定账号或通过个人资料手动关联登录；如需开放注册，请将默认角色保持在最小权限（`member`）。
-- **强制 HTTPS 与公网端点**：插件在保存与 OIDC 自动发现阶段均会拒绝非 `https://` 地址以及回环/内网/云元数据地址（如 `localhost`、`127.0.0.1`、`169.254.169.254`、私有网段与 IPv6 内网段），防止 SSRF。
+- **强制 HTTPS 与公网端点**：插件在保存与 OIDC 自动发现阶段均会拒绝非 `https://` 地址以及回环/内网/云元数据/6to4 中继（`192.88.99.0/24`）地址（如 `localhost`、`127.0.0.1`、`169.254.169.254`、私有网段与 IPv6 内网段），防止 SSRF。发现文档返回的 `issuer` 必须与请求的 Issuer URL 一致（OIDC Discovery 1.0 §4.3），头像 URL 仅接受 `https://`。
 - **密钥保护**：客户端密钥仅保存在服务端非公开配置中，不会下发给浏览器；留空保存即可安全保留现有密钥。

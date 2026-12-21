@@ -78,6 +78,8 @@ describe("presets & provider ID validation", () => {
     expect(isSafeHttpsUrl("https://auth.example.com/application/o/rin/")).toBe(true);
     expect(isSafeHttpsUrl("https://172.15.0.1/oauth")).toBe(true);
     expect(isSafeHttpsUrl("https://172.32.0.1/oauth")).toBe(true);
+    expect(isSafeHttpsUrl("https://192.88.98.1/oauth")).toBe(true);
+    expect(isSafeHttpsUrl("https://192.88.100.1/oauth")).toBe(true);
     expect(isSafeHttpsUrl("https://[2606:4700:4700::1111]/oauth")).toBe(true);
 
     const blockedUrls = [
@@ -97,6 +99,8 @@ describe("presets & provider ID validation", () => {
       "https://10.0.0.1/oauth",
       "https://172.16.0.5/oauth",
       "https://172.31.255.255/oauth",
+      "https://192.88.99.1/oauth",
+      "https://192.88.99.254/oauth",
       "https://192.168.1.10/oauth",
       "https://169.254.169.254/latest/meta-data/",
       "https://100.64.0.1/oauth",

@@ -2,6 +2,7 @@ import type { OAuthProfile } from "@openrin/plugin-kernel/server";
 import {
   FORBIDDEN_CLAIM_SEGMENTS,
   type GenericOAuthPresetId,
+  isRecord,
   isSafeClaimPath,
   type OAuthClaimMapping,
 } from "../lib/types.ts";
@@ -11,6 +12,68 @@ export { isSafeClaimPath };
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 const MAX_JWT_PAYLOAD_CHARS = 65_536;
 const MAX_AVATAR_URL_CHARS = 2_048;
+export const ID_TOKEN_CLOCK_SKEW_SECONDS = 60;
+
+export interface IdTokenValidationOptions {
+  readonly expectedIssuer?: string;
+  readonly expectedAudience?: string;
+  readonly nowSeconds?: number;
+  readonly clockSkewSeconds?: number;
+  readonly providerLabel?: string;
+}
+
+export function normalizeIssuerForComparison(rawIssuer: string): string | null {
+  const trimmed = rawIssuer.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return null;
+    const path = parsed.pathname.replace(/\/+$/, "");
+    return `${parsed.origin}${path}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
+}
+
+export function validateIdTokenClaims(
+  claims: Record<string, unknown>,
+  options: IdTokenValidationOptions,
+): void {
+  const label = options.providerLabel ? ` for "${options.providerLabel}"` : "";
+  const nowSeconds = options.nowSeconds ?? Math.floor(Date.now() / 1000);
+  const skew = options.clockSkewSeconds ?? ID_TOKEN_CLOCK_SKEW_SECONDS;
+
+  const exp = claims.exp;
+  if (typeof exp !== "number" || !Number.isFinite(exp)) {
+    throw new Error(`OAuth id_token${label} is missing a valid exp claim`);
+  }
+  if (exp + skew <= nowSeconds) {
+    throw new Error(`OAuth id_token${label} has expired`);
+  }
+
+  const expectedIssuer = options.expectedIssuer?.trim();
+  if (expectedIssuer) {
+    const normalizedExpected = normalizeIssuerForComparison(expectedIssuer);
+    const normalizedActual =
+      typeof claims.iss === "string" ? normalizeIssuerForComparison(claims.iss) : null;
+    if (!normalizedExpected || !normalizedActual || normalizedActual !== normalizedExpected) {
+      throw new Error(`OAuth id_token${label} issuer mismatch`);
+    }
+  }
+
+  const expectedAudience = options.expectedAudience?.trim();
+  if (expectedAudience) {
+    const aud = claims.aud;
+    const matches =
+      typeof aud === "string"
+        ? aud === expectedAudience
+        : Array.isArray(aud) &&
+          aud.some((item) => typeof item === "string" && item === expectedAudience);
+    if (!matches) {
+      throw new Error(`OAuth id_token${label} audience mismatch`);
+    }
+  }
+}
 
 export function mergeClaimsObjects(
   ...sources: ReadonlyArray<Record<string, unknown> | null | undefined>
@@ -40,14 +103,13 @@ export function getClaimByPath(claims: Record<string, unknown>, path: string): u
     if (!segment || FORBIDDEN_CLAIM_SEGMENTS.has(segment)) {
       return undefined;
     }
-    if (!current || typeof current !== "object" || Array.isArray(current)) {
+    if (!isRecord(current)) {
       return undefined;
     }
-    const record = current as Record<string, unknown>;
-    if (!Object.hasOwn(record, segment)) {
+    if (!Object.hasOwn(current, segment)) {
       return undefined;
     }
-    current = record[segment];
+    current = current[segment];
   }
   return current;
 }
@@ -77,14 +139,10 @@ function normalizeAvatarUrl(
   const trimmed = rawAvatar.trim();
   if (!trimmed || trimmed.length > MAX_AVATAR_URL_CHARS) return null;
 
-  if (/^https?:\/\//i.test(trimmed)) {
+  if (/^https:\/\//i.test(trimmed)) {
     try {
       const parsed = new URL(trimmed);
-      if (
-        (parsed.protocol === "https:" || parsed.protocol === "http:") &&
-        !parsed.username &&
-        !parsed.password
-      ) {
+      if (parsed.protocol === "https:" && !parsed.username && !parsed.password) {
         return parsed.toString();
       }
     } catch {
@@ -127,10 +185,10 @@ export function decodeJwtPayload(token: string): Record<string, unknown> | null 
     }
     const jsonText = new TextDecoder().decode(bytes);
     const parsed: unknown = JSON.parse(jsonText);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    if (!isRecord(parsed)) {
       return null;
     }
-    return mergeClaimsObjects(parsed as Record<string, unknown>);
+    return mergeClaimsObjects(parsed);
   } catch {
     return null;
   }

@@ -29,9 +29,10 @@ function parseStoredJson(rawJson: string | undefined): StoredGenericOAuthConfig 
 function resolveD1(env: Record<string, unknown>, explicitDb?: unknown): D1Database | undefined {
   const candidate = explicitDb ?? env.DB;
   if (
-    candidate &&
+    candidate !== null &&
     typeof candidate === "object" &&
-    typeof (candidate as { prepare?: unknown }).prepare === "function"
+    "prepare" in candidate &&
+    typeof candidate.prepare === "function"
   ) {
     return candidate as D1Database;
   }

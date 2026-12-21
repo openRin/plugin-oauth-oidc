@@ -4,8 +4,10 @@ import {
   clearOidcDiscoveryCache,
   DISCOVERY_CACHE_MAX_ENTRIES,
   DISCOVERY_CACHE_TTL_MS,
+  DISCOVERY_IN_FLIGHT_MAX_ENTRIES,
   discoverOidcEndpoints,
   getOidcDiscoveryCacheSize,
+  getOidcDiscoveryInFlightSize,
 } from "../provider/discovery.ts";
 
 describe("OIDC discovery & bounded TTL cache", () => {
@@ -144,7 +146,7 @@ describe("OIDC discovery & bounded TTL cache", () => {
       }
       return new Response(
         JSON.stringify({
-          issuer: "https://sso.example.com/realms/main",
+          issuer: "https://alias.example.com",
           authorization_endpoint: "https://sso.example.com/realms/main/auth",
           token_endpoint: "https://sso.example.com/realms/main/token",
           userinfo_endpoint: "https://sso.example.com/realms/main/userinfo",
@@ -164,9 +166,159 @@ describe("OIDC discovery & bounded TTL cache", () => {
     expect(doc.discoveryUrl).toBe(
       "https://sso.example.com/realms/main/.well-known/openid-configuration",
     );
-    expect(doc.issuer).toBe("https://sso.example.com/realms/main");
+    expect(doc.issuer).toBe("https://alias.example.com");
     expect(doc.scopesSupported).toEqual(["openid", "profile", "email"]);
     expect(doc.pkceSupported).toBe(true);
+  });
+
+  test("verifies discovered issuer matches requested issuer per OIDC Discovery 1.0 §4.3", async () => {
+    const trailingSlashFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          issuer: "https://auth.example.com/o/rin/",
+          authorization_endpoint: "https://auth.example.com/o/rin/auth",
+          token_endpoint: "https://auth.example.com/o/rin/token",
+        }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
+    const okDoc = await discoverOidcEndpoints("https://auth.example.com/o/rin", {
+      fetchImpl: trailingSlashFetch,
+    });
+    expect(okDoc.issuer).toBe("https://auth.example.com/o/rin/");
+
+    const mismatchFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          issuer: "https://evil.example.com",
+          authorization_endpoint: "https://auth.example.com/auth",
+          token_endpoint: "https://auth.example.com/token",
+        }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
+    await expect(
+      discoverOidcEndpoints("https://mismatch.example.com", { fetchImpl: mismatchFetch }),
+    ).rejects.toThrow(/issuer mismatch/i);
+
+    const queryMismatchFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          issuer: "https://query.example.com?extra=1",
+          authorization_endpoint: "https://query.example.com/auth",
+          token_endpoint: "https://query.example.com/token",
+        }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
+    await expect(
+      discoverOidcEndpoints("https://query.example.com", { fetchImpl: queryMismatchFetch }),
+    ).rejects.toThrow(/issuer mismatch/i);
+
+    const redirectMismatchFetch = (async (input: string | URL | Request) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith("https://alias-bad.example.com/")) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "https://other.example.com/.well-known/openid-configuration" },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          issuer: "https://other.example.com",
+          authorization_endpoint: "https://other.example.com/auth",
+          token_endpoint: "https://other.example.com/token",
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+    await expect(
+      discoverOidcEndpoints("https://alias-bad.example.com", {
+        fetchImpl: redirectMismatchFetch,
+      }),
+    ).rejects.toThrow(/issuer mismatch/i);
+
+    const invalidIssuerFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          issuer: "",
+          authorization_endpoint: "https://invalid.example.com/auth",
+          token_endpoint: "https://invalid.example.com/token",
+        }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
+    await expect(
+      discoverOidcEndpoints("https://invalid.example.com", { fetchImpl: invalidIssuerFetch }),
+    ).rejects.toThrow(/invalid issuer/i);
+  });
+
+  test("deduplicates concurrent discovery fetches, cleans up on settle, and bounds in-flight map", async () => {
+    let calls = 0;
+    let release!: () => void;
+    let gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const resetGate = () => {
+      gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    };
+
+    const mockFetch = (async (input: string | URL | Request) => {
+      calls++;
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const origin = new URL(url).origin;
+      await gate;
+      return new Response(
+        JSON.stringify({
+          issuer: origin,
+          authorization_endpoint: `${origin}/auth`,
+          token_endpoint: `${origin}/token`,
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const p1 = discoverOidcEndpoints("https://dedup.example.com", { fetchImpl: mockFetch });
+    const p2 = discoverOidcEndpoints("https://dedup.example.com/", { fetchImpl: mockFetch });
+    const p3 = discoverOidcEndpoints("https://dedup.example.com", { fetchImpl: mockFetch });
+    expect(calls).toBe(1);
+    expect(getOidcDiscoveryInFlightSize()).toBe(1);
+
+    release();
+    const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+    expect(r1).toEqual(r2);
+    expect(r2).toEqual(r3);
+    expect(getOidcDiscoveryInFlightSize()).toBe(0);
+
+    // Rejection also cleans up in-flight map
+    resetGate();
+    const failingFetch = (async () => {
+      await gate;
+      return new Response("down", { status: 503 });
+    }) as unknown as typeof fetch;
+    const f1 = discoverOidcEndpoints("https://fail-dedup.example.com", {
+      fetchImpl: failingFetch,
+    });
+    const f2 = discoverOidcEndpoints("https://fail-dedup.example.com", {
+      fetchImpl: failingFetch,
+    });
+    expect(getOidcDiscoveryInFlightSize()).toBe(1);
+    release();
+    await expect(Promise.all([f1, f2])).rejects.toThrow(/503/);
+    expect(getOidcDiscoveryInFlightSize()).toBe(0);
+
+    // Bounded in-flight map size under concurrent distinct issuers
+    resetGate();
+    const pending: Array<Promise<unknown>> = [];
+    for (let i = 0; i < DISCOVERY_IN_FLIGHT_MAX_ENTRIES + 8; i++) {
+      pending.push(
+        discoverOidcEndpoints(`https://storm-${i}.example.com`, { fetchImpl: mockFetch }),
+      );
+    }
+    expect(getOidcDiscoveryInFlightSize()).toBe(DISCOVERY_IN_FLIGHT_MAX_ENTRIES);
+    release();
+    await Promise.all(pending);
+    expect(getOidcDiscoveryInFlightSize()).toBe(0);
   });
 
   test("blocks redirects to non-HTTPS, private/metadata hosts, and >3 hops", async () => {
