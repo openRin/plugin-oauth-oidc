@@ -244,4 +244,10 @@ async function runDiscovery() {
     transform: rotate(360deg);
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .oidc-spin {
+    animation: none;
+  }
+}
 </style>

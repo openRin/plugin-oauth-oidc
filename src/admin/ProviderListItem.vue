@@ -147,4 +147,10 @@ const callbackUrl = computed(() => buildCallbackUrl(props.provider.id));
 .oidc-delete-btn:hover {
   color: var(--rin-danger, #dc2626);
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .oidc-provider-row {
+    transition: none;
+  }
+}
 </style>
