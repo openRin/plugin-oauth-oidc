@@ -261,4 +261,9 @@ function handleApply() {
   padding-top: 0.5rem;
   border-top: 1px solid var(--rin-border);
 }
+@media (prefers-reduced-motion: reduce) {
+  .oidc-preset-btn {
+    transition: none;
+  }
+}
 </style>
