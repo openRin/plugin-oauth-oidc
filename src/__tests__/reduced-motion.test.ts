@@ -14,4 +14,13 @@ describe("reduced-motion accessibility guardrails", () => {
       /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.oidc-spin\s*\{[\s\S]*?animation:\s*none;/,
     );
   });
+
+  test("ProviderEditorDialog disables .oidc-preset-btn transition when reduced motion is preferred", async () => {
+    const source = await Bun.file(
+      new URL("../admin/ProviderEditorDialog.vue", import.meta.url),
+    ).text();
+    expect(source).toMatch(
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.oidc-preset-btn\s*\{[\s\S]*?transition:\s*none;/,
+    );
+  });
 });
